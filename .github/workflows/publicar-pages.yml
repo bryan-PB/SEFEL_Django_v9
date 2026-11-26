@@ -1,0 +1,48 @@
+name: Publicar SEFEL (sitio estático)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend_estatico/**'
+      - '.github/workflows/publicar-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Publicar interfaz de SEFEL
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Obtener repositorio
+        uses: actions/checkout@v4
+      - name: Preparar GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Copiar únicamente archivos web públicos
+        run: |
+          mkdir -p _site
+          cp -a frontend_estatico/. _site/
+          touch _site/.nojekyll
+          test -s _site/index.html
+          test -s _site/app.js
+          test -s _site/styles.css
+          test -s _site/config.js
+          test -s _site/assets/logo-sefel.png
+      - name: Preparar artefacto de publicación
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - name: Publicar sitio
+        id: deployment
+        uses: actions/deploy-pages@v4
