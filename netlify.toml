@@ -1,0 +1,4 @@
+# Publicamos solo la interfaz web. El servidor Django se despliega aparte.
+[build]
+  command = "bash scripts/build_public.sh"
+  publish = "_public_dist"

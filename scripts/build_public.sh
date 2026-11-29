@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
-# Genera exclusivamente los archivos que se pueden publicar como sitio estático.
+# Copia solo los archivos de la página pública para publicarlos en Netlify.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mkdir -p _public_dist
-cp index.html styles.css app.js config.js _public_dist/
-mkdir -p _public_dist/assets
-cp assets/logo-sefel.png assets/favicon.png _public_dist/assets/
-cat > _public_dist/_headers <<'HDR'
+
+source_dir="frontend_estatico"
+output_dir="_public_dist"
+for file in index.html styles.css app.js config.js assets/logo-sefel.png assets/favicon.png; do
+  if [[ ! -s "$source_dir/$file" ]]; then
+    echo "Falta un archivo necesario: $source_dir/$file" >&2
+    exit 1
+  fi
+done
+
+rm -rf "$output_dir"
+mkdir -p "$output_dir"
+cp -a "$source_dir/." "$output_dir/"
+cat > "$output_dir/_headers" <<'HDR'
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
@@ -14,4 +23,4 @@ cat > _public_dist/_headers <<'HDR'
   Permissions-Policy: geolocation=(), microphone=(), camera=()
   Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co https://challenges.cloudflare.com; img-src 'self' data: https://*.supabase.co; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 HDR
-printf 'Directorio de despliegue listo: %s/_public_dist\n' "$PWD"
+printf 'Sitio preparado en %s/%s\n' "$PWD" "$output_dir"
