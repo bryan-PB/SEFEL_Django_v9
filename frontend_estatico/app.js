@@ -1,4 +1,4 @@
-/* SEFEL v10.1 - validación reforzada y detección de duplicados; vista previa local. */
+/* SEFEL v10.1 - validación de formularios y gestión de servicios. */
 (()=>{
  'use strict';
  const cfg=window.SEFEL_CONFIG||{};
@@ -80,7 +80,7 @@
   all('[data-delete-service]').forEach(btn=>btn.addEventListener('click',async()=>{
    if(staffRole!=='administrador')return;
    const x=currentServices().find(x=>x.id===btn.dataset.deleteService);if(!x||!x.custom)return;
-   if(!window.confirm('¿Quitar este servicio del catálogo de demostración?'))return;
+   if(!window.confirm('¿Desactivar este servicio? Las cotizaciones anteriores conservarán el servicio asociado.'))return;
    if(demo){x.activo=false;persist();}
    else {const {error}=await sb.from('servicio').update({activo:false}).eq('id',x.id);if(error){$('service-feedback').textContent='No se pudo desactivar: '+error.message;return;}await fetchLiveServices();}
    cancelServiceEdit();refreshServiceCatalog();$('service-feedback').textContent='Servicio desactivado. Los registros históricos se conservan.';
@@ -124,7 +124,7 @@
    await fetchLiveServices();
   }
   const wasEditing=!!editingServiceId;cancelServiceEdit();refreshServiceCatalog();
-  $('service-feedback').textContent=wasEditing?'✓ Servicio corregido y actualizado en esta demostración.':'✓ Servicio válido agregado al catálogo de demostración.';
+  $('service-feedback').textContent=wasEditing?'Servicio actualizado correctamente.':'Servicio agregado al catálogo.';
  }
  function setRoleControls(){
   const admin=staffRole==='administrador';
@@ -637,6 +637,7 @@
  }
  function init(){
   attachEvents();
+  document.querySelector('.demo-cleanup').hidden=!demo;
   if(demo){$('environment-banner').textContent='VISTA PREVIA V10.1 · Duplicados y archivos comprobados · Sin Supabase ni correos reales.';$('demo-login').hidden=false;$('demo-roles').hidden=false;}
   else{const connected=initSupabase();$('environment-banner').textContent=connected?'SEFEL · Entorno conectado a Supabase':'CONFIGURACIÓN INCOMPLETA — Supabase no está conectado';if(connected){setupTurnstile();fetchLiveServices().catch(e=>console.warn('Servicios',e));}}
   refreshServiceCatalog();
