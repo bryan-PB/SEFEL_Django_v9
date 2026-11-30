@@ -4,8 +4,34 @@ export const MAX_TOTAL = 18 * 1024 * 1024;
 export const SERVICE_IDS = ['estructuras','fabricacion','obra_civil','mantencion','otro'];
 export const FILE_MIMES = ['image/jpeg','image/png','application/pdf'];
 
+function words(value:string){return String(value).match(/[\p{L}\p{N}]+/gu)?.filter(w=>/[\p{L}]/u.test(w))||[];}
+function isFiller(value:string){
+ const s=String(value||'').toLowerCase();const w=words(s);
+ return /asdf|qwer|zxcv|sdfgh|hjkl|lorem ipsum|texto de prueba sin sentido/i.test(s)
+  || w.some(x=>/(.)\1{4,}/u.test(x))
+  || w.some((x,i)=>i>=2&&x===w[i-1]&&x===w[i-2])
+  || w.length>=3&&new Set(w).size===1
+  || w.length>=4&&new Set(w).size<=2;
+}
+export function validName(value:string){
+ const s=String(value||'').trim().replace(/\s+/g,' ');
+ return s.length>=5&&s.length<=120&&s.split(' ').length>=2&&/^[\p{L}\p{M}]+(?:[ .’'\-][\p{L}\p{M}]+)*$/u.test(s)&&!isFiller(s);
+}
 export function validEmail(value) {
- return typeof value === 'string' && value.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+ if(typeof value!=='string')return false;
+ const s=value.trim().toLowerCase();
+ if(s.length<6||s.length>200||s.includes('..')||!/^[a-z0-9][a-z0-9._%+\-]{0,63}@[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?)+$/.test(s))return false;
+ const domain=s.split('@')[1];
+ return !/^(?:gmail|gmai1|gmial|gmal)\.(?:cl|con|co|com\.cl)$|^(?:gmai1|gmial|gmal)\.com$/.test(domain);
+}
+export function validDescription(value,min=30,max=4000,minWords=4){
+ const s=String(value||'').trim().replace(/\s+/g,' '),w=words(s);
+ return s.length>=min&&s.length<=max&&w.length>=minWords&&[...s].filter(c=>/\p{L}/u.test(c)).length>=8
+  &&!/[<>\\{}]/.test(s)&&!isFiller(s);
+}
+export function validPhone(value){
+ const s=String(value||'').trim(),digits=s.replace(/\D/g,'');
+ return /^\+?[0-9 ()\-]+$/.test(s)&&digits.length>=8&&digits.length<=15&&!/^(\d)\1+$/.test(digits);
 }
 export function rutNormalized(value) {
  const cleaned = String(value ?? '').replace(/[.\s]/g,'').toUpperCase();
@@ -20,18 +46,18 @@ export function rutNormalized(value) {
  const dv=remainder===11?'0':remainder===10?'K':String(remainder);
  return dv===check ? cleaned : null;
 }
-export function validateRequest(data) {
+export function validateRequest(data,{serviceIds=SERVICE_IDS,validCommunes=null}={}) {
  const e={};
- if (typeof data.nombre!=='string'||data.nombre.trim().length<2||data.nombre.trim().length>120) e.nombre='Escribe un nombre de 2 a 120 caracteres.';
+ if (!validName(data.nombre)) e.nombre='Escribe nombre y apellido válidos.';
  if (!validEmail(data.correo)) e.correo='Ingresa un correo válido.';
- if (typeof data.telefono!=='string'||!/^\+?[\d\s()-]{8,22}$/.test(data.telefono.trim()) || data.telefono.replace(/\D/g,'').length<8) e.telefono='Ingresa un teléfono de al menos 8 dígitos.';
- if (!SERVICE_IDS.includes(data.servicio)) e.servicio='Selecciona un servicio válido.';
- if (typeof data.comuna!=='string'||data.comuna.trim().length<2||data.comuna.trim().length>80) e.comuna='Indica la comuna de la obra.';
- if (typeof data.descripcion!=='string'||data.descripcion.trim().length<10||data.descripcion.trim().length>4000) e.descripcion='La descripción debe tener entre 10 y 4.000 caracteres.';
+ if (!validPhone(data.telefono)) e.telefono='Ingresa un teléfono válido de 8 a 15 dígitos.';
+ if (!serviceIds.includes(data.servicio)) e.servicio='Selecciona un servicio válido.';
+ if (typeof data.comuna!=='string'||!/[\p{L}]/u.test(data.comuna)||data.comuna.trim().length<2||data.comuna.trim().length>80||(validCommunes&&!validCommunes.includes(data.comuna.trim()))) e.comuna='Selecciona una comuna válida de Chile.';
+ if (!validDescription(data.descripcion)) e.descripcion='Describe con claridad el trabajo, sin texto de relleno (mínimo 30 caracteres y 4 palabras).';
  if (data.acepta_datos !== true) e.acepta_datos='Debes aceptar el uso de tus datos para gestionar el contacto.';
  if (data.corporativo===true) {
   if (!rutNormalized(data.rut_empresa)) e.rut_empresa='El RUT no supera la validación de dígito verificador.';
-  if (typeof data.razon_social!=='string'||data.razon_social.trim().length<2||data.razon_social.trim().length>200) e.razon_social='Ingresa la razón social.';
+  if (typeof data.razon_social!=='string'||data.razon_social.trim().length<3||data.razon_social.trim().length>200||![...data.razon_social].some(c=>/\p{L}/u.test(c))) e.razon_social='Ingresa una razón social con letras.';
  }
  if (data.orden_compra && String(data.orden_compra).length>100) e.orden_compra='Máximo 100 caracteres.';
  if (data.centro_costo && String(data.centro_costo).length>100) e.centro_costo='Máximo 100 caracteres.';
@@ -83,4 +109,18 @@ export function getAdminClient(createClient) {
 export function clientIp(req) {
  // En despliegue Supabase, los headers de proxy se proporcionan por infraestructura.
  return (req.headers.get('cf-connecting-ip')||req.headers.get('x-real-ip')||req.headers.get('x-forwarded-for')?.split(',')[0]||'unknown').trim();
+}
+
+// Verificación estructural básica de archivos. La verificación de contenido y malware no
+// puede garantizarse solamente con firmas: usar defensa adicional en producción.
+export function plausibleFileStructure(mime:string,head:Uint8Array,tail:Uint8Array,size:number){
+ if(size<16||sniffMime(head)!==mime)return false;
+ if(mime==='image/jpeg')return size>=32&&tail.length>=2&&tail[tail.length-2]===255&&tail[tail.length-1]===217;
+ if(mime==='image/png'){
+  const ihdr=new TextDecoder().decode(head.slice(12,16));
+  const iend=new TextDecoder().decode(tail.slice(-8,-4));
+  return size>=57&&ihdr==='IHDR'&&iend==='IEND';
+ }
+ if(mime==='application/pdf')return new TextDecoder('latin1').decode(tail).includes('%%EOF');
+ return false;
 }

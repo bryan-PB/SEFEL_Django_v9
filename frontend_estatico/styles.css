@@ -95,3 +95,20 @@ nav .nav-cta{font-size:.81rem;padding-left:12px;padding-right:12px}
  .footer-brand{align-items:flex-start;gap:11px}
  .footer-brand img{width:90px}
 }
+
+/* SEFEL v10 — revisión de usabilidad, componentes y estados */
+.priority-panel{background:#faf8f7;border:1px solid #e8dbd9;border-left:4px solid var(--red);border-radius:10px;padding:19px;margin-top:24px}.priority-panel label{font-weight:800}.priority-panel .field-help{margin:8px 0 0}.confirmation-wrap{max-width:730px;margin:45px auto 90px;background:#fff;border:1px solid var(--border);border-radius:18px;padding:42px;box-shadow:var(--shadow);text-align:center}.confirmation-wrap h1{font-size:clamp(2rem,4vw,2.8rem);line-height:1.1;margin:12px 0}.confirmation-wrap>p{color:var(--muted)}.confirm-mark{display:grid;place-items:center;margin:0 auto 23px;width:65px;height:65px;border-radius:50%;background:#e8f6ee;color:#17643e;font-size:2rem;font-weight:900}.folio-block{margin:28px 0;background:#fbf4f3;border:1px solid #efccc9;border-radius:14px;padding:22px;display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}.folio-block span{font-size:.77rem;font-weight:900;letter-spacing:.08em;color:#842020}.folio-block strong{font-size:1.7rem;letter-spacing:.04em}.confirm-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));text-align:left;gap:10px;margin:24px 0}.confirm-summary>div{background:#fafafa;border:1px solid #eee;border-radius:10px;padding:12px 15px}.confirm-summary dt{color:var(--muted);font-size:.75rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em}.confirm-summary dd{margin:5px 0 0;font-weight:750}.notification-note{border-left:4px solid #dc9c15;background:#fffaf0;padding:14px 16px;text-align:left;border-radius:6px;color:#5e451d!important}.confirmation-wrap .button-row{justify-content:center;margin-top:25px}.services-admin-grid{display:grid;grid-template-columns:1.16fr .84fr;gap:18px}.service-manager-list{display:grid;gap:9px;margin-top:17px}.service-manager-item{display:flex;gap:14px;justify-content:space-between;align-items:center;border:1px solid var(--border);padding:14px 16px;border-radius:9px}.service-manager-item strong{display:block}.service-manager-item small{color:var(--muted);display:block}.tag-preview{font-size:.67rem;background:#fff4e6;color:#865216;border:1px solid #e9cfa8;border-radius:30px;padding:7px 10px;font-weight:800;letter-spacing:.06em;white-space:nowrap}.demo-roles{margin:15px 0}.demo-roles>label{display:block;font-weight:800;margin-bottom:7px}.demo-roles select{width:100%}#tab-servicios .card{min-width:0}.service-manager-item .btn{flex-shrink:0}.environment{background:#f9eec4;color:#5a3800;font-weight:800}.services-admin-grid .field{margin-bottom:15px}
+@media(max-width:800px){.services-admin-grid{grid-template-columns:1fr}}
+@media(max-width:720px){.confirmation-wrap{padding:27px 18px;margin:25px 0 45px}.confirm-summary{grid-template-columns:1fr}.folio-block{display:grid;justify-content:stretch}.confirmation-wrap .button-row{align-items:stretch}.service-manager-item{flex-wrap:wrap}}
+
+/* Mantener atributos hidden incluso cuando un selector asigna display */
+[hidden]{display:none!important}
+
+/* v10 - errores de validación y revisión de registros anteriores */
+.tag-invalid{display:inline-block;background:#fff0f0;color:#a01919;border:1px solid #efb7b7;border-radius:30px;padding:4px 8px;font-size:.7rem;font-weight:800;margin:5px 0}
+.service-actions{display:flex;flex-wrap:wrap;gap:7px;justify-content:flex-end}
+.service-manager-item .service-actions .btn{padding:9px 13px}
+.demo-cleanup{margin:22px 0 0;padding:14px 0;border-top:1px dashed #d6d6d6;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.demo-cleanup .field-help{margin:0}
+.field input[aria-invalid="true"],.field textarea[aria-invalid="true"],.field select[aria-invalid="true"]{border-color:#c62828;background:#fff7f7;box-shadow:0 0 0 1px #c62828}
+@media(max-width:720px){.service-actions{width:100%;justify-content:flex-start}}

@@ -1,7 +1,9 @@
-/* SEFEL v7. Intranet Supabase con eliminación limitada a solicitud QA autorizada. */
+/* SEFEL v10.1 - validación de formularios y gestión de servicios. */
 (()=>{
  'use strict';
  const cfg=window.SEFEL_CONFIG||{};
+ const V=window.SEFEL_VALIDATORS;
+ if(!V)throw Error('Faltan validadores.js: no se permitirá registrar información.');
  const demo=cfg.mode!=='live';
  const $=id=>document.getElementById(id);
  const all=selector=>[...document.querySelectorAll(selector)];
@@ -10,18 +12,124 @@
  const isoDay=value=>value?new Date(value+'T12:00:00').toLocaleDateString('es-CL'):'—';
  const folio=n=>`SEF-${String(n).padStart(6,'0')}`;
  const serviceNames={estructuras:'Estructuras metálicas',fabricacion:'Fabricación a medida',obra_civil:'Obra civil',mantencion:'Mantención y reparación',otro:'Otro servicio'};
+ const serviceDescriptions={estructuras:'Fabricación y montaje según antecedentes técnicos.',fabricacion:'Fabricación de piezas y componentes a medida.',obra_civil:'Soluciones constructivas y obra civil.',mantencion:'Mantenciones y reparaciones de infraestructura.',otro:'Describe tu requerimiento para evaluación.'};
+ const baseServices=Object.entries(serviceNames).map(([id,nombre])=>({id,nombre,descripcion:serviceDescriptions[id],activo:true,custom:false}));
+ const priorityLabels={normal:'Normal',urgente:'Urgente',flexible:'Puede esperar'};
+ let regionCatalog=[];
  const stateLabels={nueva:'Recibida',en_evaluacion:'En evaluación',cotizada:'Cotizada',cerrada:'Cerrada'};
  const dbVersion='sefel-v4-demo-1';
  const baseData={
-  requests:[],clients:[],companies:[],emails:[],assets:[],
+  requests:[],clients:[],companies:[],emails:[],assets:[],services:structuredClone(baseServices),
   projects:[{id:'b21840f1-9323-4d7b-a4b2-a2dc44c1b32b',nombre:'Ejemplo de demostración: estructura para bodega',descripcion:'Proyecto ficticio para probar el portafolio; no corresponde a una obra publicada por SEFEL.',ficha_tecnica:'Estructura metálica · Ejemplo académico',comuna:'Coelemu',estado:'planificado',publicado:true,autoriza_publicacion:true,portada_ruta:null,cliente_id:null,creado_en:new Date().toISOString()}],
   codes:{},folderTries:0,folderUntil:0,nextFolio:1
  };
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='';
- function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));return v&&Array.isArray(v.requests)?v:structuredClone(baseData);}catch{return structuredClone(baseData);}}
+ let editingServiceId=null,liveServices=structuredClone(baseServices);
+ function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
+ function currentServices(){return demo?data.services:liveServices;}
+ function refreshServiceCatalog(){
+  const items=currentServices().filter(x=>x.activo&&!Object.values(V.service(x)).some(Boolean));
+  for(const item of items)serviceNames[item.id]=item.nombre;
+  const select=$('req-service'),prior=select.value;
+  select.innerHTML=items.map(s=>`<option value="${escapeHtml(s.id)}">${escapeHtml(s.nombre)}</option>`).join('');
+  if(items.some(s=>s.id===prior))select.value=prior;
+  $('catalogo-servicios').innerHTML=items.map((x,i)=>`<article class="service-card"><span class="service-icon">${['▱','⚙','▤','⌁','◈'][i%5]}</span><h2>${escapeHtml(x.nombre)}</h2><p>${escapeHtml(x.descripcion||'Solicita una evaluación técnica.')}</p><button type="button" class="btn btn-secondary" data-service-catalog="${escapeHtml(x.id)}">Solicitar evaluación</button></article>`).join('');
+  all('[data-service-catalog]').forEach(b=>b.addEventListener('click',()=>{$('req-service').value=b.dataset.serviceCatalog;showView('cotizar');}));
+  renderServiceManager();
+ }
+ async function fetchLiveServices(){
+  if(demo||!sb)return;
+  const {data:items,error}=await sb.from('servicio').select('id,nombre,descripcion,activo').order('orden',{ascending:true});
+  if(error){console.warn('Catálogo de servicios: requiere migración v10.1',error.message);return;}
+  liveServices=(items||[]).map(row=>({
+   id:row.id,nombre:row.nombre,descripcion:row.descripcion||serviceDescriptions[row.id]||'',
+   activo:row.activo!==false,custom:!baseServices.some(base=>base.id===row.id)
+  }));
+  refreshServiceCatalog();
+ }
+ function setFeedbackErrors(scope, errors, selectors){
+  for(const [key,selector] of Object.entries(selectors)){
+   const field=$(selector);if(field)field.setAttribute('aria-invalid',String(!!errors[key]));
+   const errorEl=document.querySelector(`[data-${scope}-error="${key}"]`);
+   if(errorEl)errorEl.textContent=errors[key]||'';
+  }
+  const first=Object.keys(errors).find(k=>!!errors[k]);
+  if(first && $(selectors[first]))$(selectors[first]).focus();
+ }
+ function projectErrors(v){
+  const e={};
+  e.nombre=V.title(v.nombre,'proyecto');
+  const region=regionCatalog[Number(v.region)];
+  if(v.region===''||!region)e.region='Debes elegir una región de Chile.';
+  if(!region||!v.comuna||!region.comunas.includes(v.comuna))e.comuna='Selecciona una comuna válida de la región.';
+  e.descripcion=V.description(v.descripcion,{minimum:20,words:4,maximum:2000,label:'descripción del proyecto'});
+  if(v.ficha_tecnica)e.ficha=V.description(v.ficha_tecnica,{minimum:12,words:2,maximum:2000,label:'ficha técnica'});
+  if(v.publicado&&!v.ficha_tecnica)e.ficha='Para publicar, completa la ficha técnica.';
+  if(v.publicado&&!v.autoriza_publicacion)e.publicado='No se puede publicar sin autorización del cliente.';
+  return Object.fromEntries(Object.entries(e).filter(([,m])=>!!m));
+ }
+ function renderServiceManager(){
+  const box=$('service-admin-list');if(!box)return;
+  box.innerHTML=currentServices().filter(x=>x.activo).map(s=>{
+   const invalid=Object.values(V.service(s)).some(Boolean);
+   return `<div class="service-manager-item"><div><strong>${escapeHtml(s.nombre)}</strong>${invalid?'<span class="tag-invalid">Necesita revisión</span>':''}<small>${escapeHtml(s.descripcion)}</small></div>${s.custom&&staffRole==='administrador'?`<div class="service-actions"><button class="btn btn-secondary small" type="button" data-edit-service="${escapeHtml(s.id)}">Editar</button><button class="btn btn-secondary small" type="button" data-delete-service="${escapeHtml(s.id)}">Quitar</button></div>`:'<span class="tag-preview">Servicio base</span>'}</div>`;
+  }).join('');
+  all('[data-delete-service]').forEach(btn=>btn.addEventListener('click',async()=>{
+   if(staffRole!=='administrador')return;
+   const x=currentServices().find(x=>x.id===btn.dataset.deleteService);if(!x||!x.custom)return;
+   if(!window.confirm('¿Desactivar este servicio? Las cotizaciones anteriores conservarán el servicio asociado.'))return;
+   if(demo){x.activo=false;persist();}
+   else {const {error}=await sb.from('servicio').update({activo:false}).eq('id',x.id);if(error){$('service-feedback').textContent='No se pudo desactivar: '+error.message;return;}await fetchLiveServices();}
+   cancelServiceEdit();refreshServiceCatalog();$('service-feedback').textContent='Servicio desactivado. Los registros históricos se conservan.';
+  }));
+  all('[data-edit-service]').forEach(btn=>btn.addEventListener('click',()=>{
+   if(!logged||staffRole!=='administrador')return;
+   const x=currentServices().find(x=>x.id===btn.dataset.editService);if(!x||!x.custom)return;
+   editingServiceId=x.id;$('service-new-name').value=x.nombre;$('service-new-desc').value=x.descripcion;
+   $('service-save-button').textContent='Guardar correcciones';$('service-cancel-edit').hidden=false;
+   $('service-feedback').textContent='Corrige y guarda este servicio. Los registros antiguos sin validar no se muestran en el formulario de cotización.';
+   setFeedbackErrors('service',{}, {nombre:'service-new-name',descripcion:'service-new-desc'});
+   $('service-new-name').focus();
+  }));
+ }
+ function cancelServiceEdit(){
+  editingServiceId=null;$('service-add-form').reset();
+  $('service-save-button').textContent='Agregar al catálogo';$('service-cancel-edit').hidden=true;
+  setFeedbackErrors('service',{}, {nombre:'service-new-name',descripcion:'service-new-desc'});
+ }
+ async function addService(event){
+  event.preventDefault();$('service-feedback').textContent='';
+  if(!logged||staffRole!=='administrador')return;
+  const name=V.t($('service-new-name').value),description=V.t($('service-new-desc').value);
+  const errors=Object.fromEntries(Object.entries(V.service({nombre:name,descripcion:description})).filter(([,m])=>!!m));
+  if(currentServices().some(x=>x.id!==editingServiceId&&x.nombre.toLocaleLowerCase('es')===name.toLocaleLowerCase('es')&&x.activo))
+   errors.nombre='Ya existe otro servicio activo con ese nombre.';
+  if(Object.keys(errors).length){setFeedbackErrors('service',errors,{nombre:'service-new-name',descripcion:'service-new-desc'});$('service-feedback').textContent='No se guardó el servicio: corrige los campos marcados.';return;}
+  setFeedbackErrors('service',{}, {nombre:'service-new-name',descripcion:'service-new-desc'});
+  if(demo){
+   if(editingServiceId){
+    const existing=data.services.find(x=>x.id===editingServiceId&&x.custom);if(!existing)return;
+    Object.assign(existing,{nombre:name,descripcion:description});
+   }else data.services.push({id:'servicio_'+crypto.randomUUID().slice(0,8),nombre:name,descripcion:description,activo:true,custom:true});
+   persist();
+  }else{
+   const op=editingServiceId
+    ?sb.from('servicio').update({nombre:name,descripcion:description}).eq('id',editingServiceId)
+    :sb.from('servicio').insert({id:'servicio_'+crypto.randomUUID().replace(/-/g,'').slice(0,16),nombre:name,descripcion:description,orden:100,activo:true});
+   const {error}=await op;
+   if(error){$('service-feedback').textContent='No se pudo guardar. Revisa permisos y migración v10.1: '+error.message;return;}
+   await fetchLiveServices();
+  }
+  const wasEditing=!!editingServiceId;cancelServiceEdit();refreshServiceCatalog();
+  $('service-feedback').textContent=wasEditing?'Servicio actualizado correctamente.':'Servicio agregado al catálogo.';
+ }
+ function setRoleControls(){
+  const admin=staffRole==='administrador';
+  all('#tab-proyectos input,#tab-proyectos textarea,#tab-proyectos select,#tab-proyectos button,#tab-servicios input,#tab-servicios textarea,#tab-servicios select,#tab-servicios button').forEach(x=>x.disabled=!admin);
+ }
  function message(text,type='error',id='global-alert'){
   const x=$(id);x.textContent=text;x.hidden=false;x.className=`alert ${type}`;
   if(id==='global-alert')x.scrollIntoView({behavior:'smooth',block:'center'});
@@ -53,32 +161,70 @@
  }
  function validateClient(v,files){
   const e={};
-  if(v.nombre.trim().length<2||v.nombre.length>120)e.nombre='Ingresa un nombre entre 2 y 120 caracteres.';
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.correo)||v.correo.length>200)e.correo='Ingresa un correo electrónico válido.';
-  if(!/^\+?[\d\s()-]{8,22}$/.test(v.telefono)||v.telefono.replace(/\D/g,'').length<8)e.telefono='Ingresa un teléfono válido de al menos 8 dígitos.';
-  if(!serviceNames[v.servicio])e.servicio='Selecciona un servicio.';
+  e.nombre=V.name(v.nombre);
+  e.correo=V.email(v.correo);
+  e.correo_confirmacion=V.confirmEmail(v.correo,v.correo_confirmacion);
+  if(!v.correo_confirmacion)e.correo_confirmacion='Repite tu correo para evitar errores.';
+  e.telefono=V.phone(v.telefono);
+  if(!currentServices().some(s=>s.activo&&s.id===v.servicio&&!Object.values(V.service(s)).some(Boolean)))e.servicio='Selecciona un servicio disponible y validado.';
+  const region=regionCatalog[Number(v.region)];if(!v.region||!region)e.region='Selecciona una región.';
+  if(region&&!region.comunas.includes(v.comuna))e.comuna='Selecciona una comuna perteneciente a la región.';
+  if(!Object.keys(priorityLabels).includes(v.prioridad))e.prioridad='Elige una prioridad válida.';
   if(v.comuna.trim().length<2||v.comuna.length>80)e.comuna='Indica la comuna del proyecto.';
-  if(v.descripcion.trim().length<10||v.descripcion.length>4000)e.descripcion='Describe tu solicitud con al menos 10 caracteres.';
+  e.descripcion=V.description(v.descripcion,{minimum:30,words:4,maximum:4000,label:'descripción del trabajo'});
   if(v.corporativo&&!rutOk(v.rut_empresa))e.rut_empresa='RUT inválido: revisa el dígito verificador.';
-  if(v.corporativo&&v.razon_social.trim().length<2)e.razon_social='Ingresa la razón social.';
+  if(v.corporativo)e.razon_social=V.company(v.razon_social);
   if(!v.acepta_datos)e.acepta_datos='Debes aceptar el tratamiento de datos.';
   const validTypes=['image/jpeg','image/png','application/pdf'];
   if(files.length>3)e.archivos='Se permiten hasta 3 archivos.';
   if(files.reduce((total,f)=>total+f.size,0)>18*1048576)e.archivos='Máximo 18 MB de archivos en total.';
   for(const file of files){if(file.size===0||file.size>10*1048576)e.archivos='Cada archivo debe tener un máximo de 10 MB.';if(!validTypes.includes(file.type)||!/\.(png|jpe?g|pdf)$/i.test(file.name))e.archivos='Solo JPG, PNG y PDF.';}
-  return e;
+  return Object.fromEntries(Object.entries(e).filter(([,m])=>!!m));
+ }
+ async function initCommunes(){
+  // Vista previa puede abrirse con doble clic, sin servidor; se conserva la vía API como respaldo.
+  let loaded=window.SEFEL_COMMUNES?.regiones?.length ? window.SEFEL_COMMUNES : null;
+  if(!loaded){
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),1300);
+   try{
+    const r=await fetch('https://juanbrujo.github.io/chile-regiones-comunas/data/original-simple.json',{signal:controller.signal});
+    if(!r.ok)throw Error('API no responde');loaded=await r.json();
+    if((loaded.regiones||[]).reduce((n,x)=>n+(x.comunas?.length||0),0)<346)throw Error('La API ofrece un catálogo incompleto');
+   }catch{
+    const r=await fetch('./comunas-chile.json');if(!r.ok)throw Error('No se pudo cargar el catálogo de comunas');loaded=await r.json();
+   }finally{clearTimeout(timer);}
+  }
+  if(!Array.isArray(loaded.regiones)||loaded.regiones.length<10)throw Error('Catálogo de comunas incompleto');
+  regionCatalog=loaded.regiones;
+  const region=$('req-region');region.innerHTML='<option value="">Selecciona una región</option>'+regionCatalog.map((r,i)=>`<option value="${i}">${escapeHtml(r.region)}</option>`).join('');
+  if(regionCatalog.findIndex(r=>r.region.includes('Ñuble'))>=0)region.value=String(regionCatalog.findIndex(r=>r.region.includes('Ñuble')));
+  populateComunas();
+  const projectRegion=$('project-region');
+  projectRegion.innerHTML='<option value="">Selecciona una región</option>'+regionCatalog.map((r,i)=>`<option value="${i}">${escapeHtml(r.region)}</option>`).join('');
+  populateProjectComunas();
+ }
+ function populateProjectComunas(){
+  const raw=$('project-region').value;const r=raw!==''?regionCatalog[Number(raw)]:null;
+  const select=$('project-comuna');select.disabled=!r;
+  select.innerHTML='<option value="">'+(r?'Selecciona una comuna':'Primero selecciona una región')+'</option>'+(r?r.comunas.map(n=>`<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join(''):'');
+ }
+ function populateComunas(){
+  const idx=Number($('req-region').value),valid=$('req-region').value!==''&&regionCatalog[idx];
+  const select=$('req-comuna');select.disabled=!valid;
+  select.innerHTML='<option value="">Selecciona una comuna</option>'+(valid?regionCatalog[idx].comunas.map(n=>`<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join(''):'');
  }
  function getFormValues(){const f=$('request-form');return {
-  nombre:f.elements.nombre.value.trim(),correo:f.elements.correo.value.trim().toLowerCase(),
+  nombre:f.elements.nombre.value.trim(),correo:f.elements.correo.value.trim().toLowerCase(),correo_confirmacion:f.elements.correo_confirmacion.value.trim().toLowerCase(),
   telefono:f.elements.telefono.value.trim(),servicio:f.elements.servicio.value,
-  comuna:f.elements.comuna.value.trim(),descripcion:f.elements.descripcion.value.trim(),
+  region:f.elements.region.value,comuna:f.elements.comuna.value.trim(),descripcion:f.elements.descripcion.value.trim(),
+  prioridad:$('req-priority').value,
   corporativo:$('req-corporate').checked,rut_empresa:$('req-rut').value.trim(),razon_social:$('req-company').value.trim(),
   orden_compra:$('req-order').value.trim(),centro_costo:$('req-cost').value.trim(),
-  urgente:$('req-urgent').checked,acepta_datos:$('req-consent').checked,acepta_correo:$('req-email-ok').checked
+  urgente:$('req-priority').value==='urgente',acepta_datos:$('req-consent').checked,acepta_correo:$('req-email-ok').checked
  };}
  function formErrors(e){
   all('[data-error]').forEach(x=>{x.textContent=e[x.dataset.error]||'';});
-  for(const id of ['nombre','correo','telefono','servicio','comuna','descripcion','rut_empresa','razon_social']){
+  for(const id of ['nombre','correo','correo_confirmacion','telefono','servicio','region','comuna','prioridad','descripcion','rut_empresa','razon_social']){
    const field=$('request-form').elements[id];if(field)field.setAttribute('aria-invalid',String(!!e[id]));
   }
   const first=Object.keys(e)[0];
@@ -97,7 +243,7 @@
    let company=null;
    if(v.corporativo){company={id:crypto.randomUUID(),rut_empresa:v.rut_empresa,razon_social:v.razon_social};data.companies.push(company);}
    const client={id:crypto.randomUUID(),nombre:v.nombre,correo:v.correo,telefono:v.telefono,empresa:company};data.clients.push(client);
-   const req={id,folio:number,cliente_id:client.id,cliente:client,servicio_id:v.servicio,comuna:v.comuna,descripcion:v.descripcion,urgente:v.urgente,
+   const req={id,folio:number,cliente_id:client.id,cliente:client,servicio_id:v.servicio,region:regionCatalog[Number(v.region)]?.region||'',prioridad:v.prioridad,comuna:v.comuna,descripcion:v.descripcion,urgente:v.urgente,
     estado:'nueva',orden_compra:v.corporativo?v.orden_compra:null,centro_costo:v.corporativo?v.centro_costo:null,
     emitida_en:null,vigencia_hasta:null,creado_en:dateNow(),archivos:files.map(f=>({nombre_original:f.name,tamano_bytes:f.size,ruta_storage:null})),historial:[]};
    data.requests.unshift(req);
@@ -106,10 +252,21 @@
    persist();return {ok:true,folio:number,id,correo_pendiente:false};
   }
   const body=new FormData();
-  for(const [key,value] of Object.entries(v))body.set(key,String(value));
+  for(const [key,value] of Object.entries(v))if(key!=='correo_confirmacion')body.set(key,String(value));
   body.set('turnstile_token',turnstileToken);
   for(const file of files)body.append('archivos',file,file.name);
   return invokeFunction('submit-request',body);
+ }
+ function showConfirmation(result,v){
+  $('confirmation-folio').textContent=folio(result.folio);
+  $('confirmation-service').textContent=serviceNames[v.servicio]||v.servicio;
+  $('confirmation-place').textContent=(regionCatalog[Number(v.region)]?.region||'Chile')+' · '+v.comuna;
+  $('confirmation-priority').textContent=priorityLabels[v.prioridad]||'Normal';
+  $('confirmation-email').textContent=v.correo;
+  $('confirmation-notice').textContent=demo?
+   (v.acepta_correo?'VISTA PREVIA: la notificación al cliente aparece simulada en la intranet, pero NO se envió ningún correo.':'VISTA PREVIA: el registro es local y no se envió correo.'):
+   (v.acepta_correo?'Si el servicio de correos está configurado, se programará una confirmación. Esto no garantiza su entrega.':'No solicitaste correo de confirmación.');
+  showView('confirmacion');
  }
  function renderSelectedFiles(){
   const files=[...$('req-files').files];
@@ -122,17 +279,17 @@
   if(Object.keys(errors).length){message('Revisa los campos marcados. Se conservaron los datos que ingresaste.','error','form-result');return;}
   const button=$('request-submit');button.disabled=true;button.textContent='Guardando solicitud...';
   try{
+   for(const file of files){const fileError=await V.verifyFile(file);if(fileError)throw new Error(file.name+': '+fileError);}
    const result=await createRequest(values,files);
-   if(demo){message(`✔ Solicitud ${folio(result.folio)} guardada en esta demostración local.\nIMPORTANTE: no se envió ningún correo y no se guardó información en Supabase. Puedes verla en el panel de demostración.`, 'success','form-result');}
-   else {message(`✔ Solicitud ${folio(result.folio)} registrada correctamente en Supabase. ${values.acepta_correo?'La confirmación por correo ha quedado programada; su entrega puede tardar unos minutos.':'No solicitaste confirmación por correo.'}`, 'success','form-result');}
+   showConfirmation(result,values);
    $('request-form').reset();$('corporate-fields').hidden=true;$('file-list').innerHTML='';
-   formErrors({});$('form-result').focus();
+   formErrors({});
    if(window.turnstile?.reset)window.turnstile.reset();turnstileToken='';
   }catch(e){message(`No se pudo enviar la solicitud: ${formatError(e)}. No se ha confirmado su registro.`,'error','form-result');}
   finally{button.disabled=false;button.textContent='Enviar solicitud';}
  }
  async function fetchPublicProjects(){
-  if(demo)return data.projects.filter(p=>p.publicado&&p.autoriza_publicacion);
+  if(demo)return data.projects.filter(p=>p.publicado&&p.autoriza_publicacion&&!V.title(p.nombre,'proyecto')&&!V.description(p.descripcion,{minimum:20,words:4,maximum:2000}));
   const {data:items,error}=await sb.from('proyecto').select('id,nombre,descripcion,ficha_tecnica,comuna,portada_ruta').eq('publicado',true).eq('autoriza_publicacion',true).order('creado_en',{ascending:false});
   if(error)throw error;return items||[];
  }
@@ -181,7 +338,7 @@
   return true;
  }
  async function displayAuth(){
-  if(demo){$('demo-login').hidden=false;logged=logged===true;}
+  if(demo){$('demo-login').hidden=false;$('demo-roles').hidden=false;logged=logged===true;}
   else if(!sb) return;
   else{
    const {data:{user},error}=await sb.auth.getUser();
@@ -191,7 +348,7 @@
    }else logged=false;
   }
   $('login-block').hidden=logged;$('admin-block').hidden=!logged;
-  if(logged){$('admin-user-line').textContent=demo?'Modo demostración local · sin autenticar':`${staffEmail} · ${staffRole==='consulta'?'Consulta (solo lectura)':'Administrador'}`;all('#tab-proyectos input,#tab-proyectos textarea,#tab-proyectos select,#tab-proyectos button').forEach(x=>x.disabled=staffRole==='consulta');await refreshDashboard();}
+  if(logged){$('admin-user-line').textContent=demo?'Modo demostración local · sin autenticar':`${staffEmail} · ${staffRole==='consulta'?'Consulta (solo lectura)':'Administrador'}`;setRoleControls();await refreshDashboard();}
  }
  async function signIn(event){
   event.preventDefault();$('login-error').textContent='';
@@ -218,6 +375,7 @@
    requests=r.data||[];projects=p.data||[];clients=c.data||[];emails=n.data||[];
   }
   renderStats();renderRequests();renderProjects();renderEmails();renderClientChoices();renderAssetProjectChoices();
+  if(!demo)await fetchLiveServices();renderServiceManager();
   if(selectedRequest){const req=requests.find(r=>r.id===selectedRequest);if(req)await viewRequest(req.id);else $('request-detail').hidden=true;}
  }
  function renderStats(){
@@ -233,7 +391,7 @@
  }
  function renderRequests(){
   const entries=requests.filter(r=>(currentFilter==='todas'||r.estado===currentFilter)&&(`${folio(r.folio)} ${r.cliente?.nombre||''} ${r.cliente?.correo||''}`).toLowerCase().includes(currentSearch));
-  $('requests-body').innerHTML=entries.map(r=>`<tr><td><strong>${folio(r.folio)}</strong></td><td>${fdate(r.creado_en)}</td><td>${escapeHtml(r.cliente?.nombre||'—')}</td><td>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||r.servicio_id)}<br><span class="muted">${escapeHtml(r.comuna||'')}</span></td><td>${r.urgente?'<span class="badge red">⚠ Urgente</span> ':''}${deadlineState(r)}</td><td>${readableBadge(r.estado)}</td><td><button class="btn btn-secondary small" type="button" data-request="${escapeHtml(r.id)}">Detalle</button></td></tr>`).join('')||'<tr><td colspan="7">No se encontraron solicitudes.</td></tr>';
+  $('requests-body').innerHTML=entries.map(r=>`<tr><td><strong>${folio(r.folio)}</strong></td><td>${fdate(r.creado_en)}</td><td>${escapeHtml(r.cliente?.nombre||'—')}</td><td>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||r.servicio_id)}<br><span class="muted">${escapeHtml(r.comuna||'')}</span></td><td>${r.urgente?'<span class="badge red">⚠ Urgente</span> ':r.prioridad==='flexible'?'<span class="badge green">Puede esperar</span> ':''}${deadlineState(r)}</td><td>${readableBadge(r.estado)}</td><td><button class="btn btn-secondary small" type="button" data-request="${escapeHtml(r.id)}">Detalle</button></td></tr>`).join('')||'<tr><td colspan="7">No se encontraron solicitudes.</td></tr>';
   all('[data-request]').forEach(b=>b.addEventListener('click',()=>viewRequest(b.dataset.request).catch(e=>message(formatError(e)))));
  }
  async function viewRequest(id){
@@ -252,7 +410,7 @@
    }));history=h.data||[];
   }
   const html=`<div class="admin-toolbar"><div><h3>Detalle ${folio(r.folio)}</h3><p class="muted">Registrada el ${fdate(r.creado_en)}.</p></div><button class="btn btn-secondary small" type="button" id="detail-close">Cerrar detalle</button></div>
-   <div class="request-details-grid"><p><strong>Cliente</strong>${escapeHtml(r.cliente?.nombre||'—')}</p><p><strong>Correo</strong>${escapeHtml(r.cliente?.correo||'—')}</p><p><strong>Teléfono</strong>${escapeHtml(r.cliente?.telefono||'—')}</p><p><strong>Empresa</strong>${escapeHtml(r.cliente?.empresa?.razon_social||'Particular')} ${escapeHtml(r.cliente?.empresa?.rut_empresa||'')}</p><p><strong>Servicio</strong>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||'—')}</p><p><strong>Comuna</strong>${escapeHtml(r.comuna)}</p><p><strong>Urgente</strong>${r.urgente?'Sí':'No'}</p><p><strong>Estado actual</strong>${stateLabels[r.estado]}</p><p><strong>Orden de compra</strong>${escapeHtml(r.orden_compra||'—')}</p><p><strong>Centro de costo</strong>${escapeHtml(r.centro_costo||'—')}</p></div>
+   <div class="request-details-grid"><p><strong>Cliente</strong>${escapeHtml(r.cliente?.nombre||'—')}</p><p><strong>Correo</strong>${escapeHtml(r.cliente?.correo||'—')}</p><p><strong>Teléfono</strong>${escapeHtml(r.cliente?.telefono||'—')}</p><p><strong>Empresa</strong>${escapeHtml(r.cliente?.empresa?.razon_social||'Particular')} ${escapeHtml(r.cliente?.empresa?.rut_empresa||'')}</p><p><strong>Servicio</strong>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||'—')}</p><p><strong>Comuna</strong>${escapeHtml(r.comuna)}</p><p><strong>Prioridad</strong>${escapeHtml(priorityLabels[r.prioridad]||(r.urgente?'Urgente':'Normal'))}</p><p><strong>Estado actual</strong>${stateLabels[r.estado]}</p><p><strong>Orden de compra</strong>${escapeHtml(r.orden_compra||'—')}</p><p><strong>Centro de costo</strong>${escapeHtml(r.centro_costo||'—')}</p></div>
    <div class="detail-section"><h4>Descripción</h4><p>${escapeHtml(r.descripcion)}</p></div>
    <div class="detail-section"><h4>Adjuntos (${attachments.length})</h4>${attachments.map(a=>`<div class="folder-document"><span>📎 ${escapeHtml(a.nombre_original)}</span>${a.url&&safeUrl(a.url)!=='#'?`<a href="${escapeHtml(safeUrl(a.url))}" target="_blank" rel="noopener noreferrer">Abrir (5 min)</a>`:'<span class="muted">'+(demo?'Archivo de demostración':'No disponible')+'</span>'}</div>`).join('')||'<p class="muted">Sin adjuntos.</p>'}</div>
    <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha emisión de cotización</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||'')}" ${canWrite?'':'disabled'}></div><div class="field"><label for="detail-expiry">Válida hasta</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" ${canWrite?'':'disabled'}></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteTest?'<button id="detail-delete-test" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar prueba</button>':''}</div>
@@ -301,7 +459,7 @@
   if(old)$('project-client').value=old;
  }
  function renderProjects(){
-  $('project-list').innerHTML=projects.map(p=>`<div class="project-list-item"><div><h4>${escapeHtml(p.nombre)}</h4><p>${escapeHtml(p.comuna||'—')} · ${p.publicado?'Publicado':'Privado'} ${p.autoriza_publicacion?'· autorizado':''}</p></div>${staffRole==='administrador'?`<div class="button-row"><button class="btn btn-secondary small" data-edit-project="${escapeHtml(p.id)}" type="button">Editar</button><button class="btn btn-secondary small" data-delete-project="${escapeHtml(p.id)}" type="button">Eliminar</button></div>`:''}</div>`).join('')||showEmpty('No hay proyectos todavía.');
+  $('project-list').innerHTML=projects.map(p=>`<div class="project-list-item"><div><h4>${escapeHtml(p.nombre)}</h4><p>${escapeHtml(p.comuna||'—')} · ${p.publicado?'Publicado':'Privado'} ${p.autoriza_publicacion?'· autorizado':''} ${V.title(p.nombre,'proyecto')||V.description(p.descripcion,{minimum:20,words:4,maximum:2000})?'<span class="tag-invalid">Revisar información</span>':''}</p></div>${staffRole==='administrador'?`<div class="button-row"><button class="btn btn-secondary small" data-edit-project="${escapeHtml(p.id)}" type="button">Editar</button><button class="btn btn-secondary small" data-delete-project="${escapeHtml(p.id)}" type="button">Eliminar</button></div>`:''}</div>`).join('')||showEmpty('No hay proyectos todavía.');
   all('[data-edit-project]').forEach(b=>b.addEventListener('click',()=>editProject(b.dataset.editProject)));
   all('[data-delete-project]').forEach(b=>b.addEventListener('click',()=>deleteProject(b.dataset.deleteProject).catch(e=>message(formatError(e)))));
  }
@@ -331,21 +489,27 @@
  }
  function editProject(id){
   const p=projects.find(p=>p.id===id);if(!p)return;
-  $('project-id').value=p.id;$('project-name').value=p.nombre;$('project-comuna').value=p.comuna||'';
+  $('project-id').value=p.id;$('project-name').value=p.nombre;
+  const regionIndex=regionCatalog.findIndex(r=>r.comunas.includes(p.comuna||''));
+  $('project-region').value=regionIndex>=0?String(regionIndex):'';populateProjectComunas();$('project-comuna').value=regionIndex>=0?(p.comuna||''):'';
   $('project-description').value=p.descripcion||'';$('project-spec').value=p.ficha_tecnica||'';
   $('project-client').value=p.cliente_id||'';$('project-authorized').checked=!!p.autoriza_publicacion;$('project-public').checked=!!p.publicado;
   $('project-feedback').textContent='Editando el proyecto seleccionado.';$('project-form').scrollIntoView({behavior:'smooth'});
  }
- function resetProjectForm(){$('project-form').reset();$('project-id').value='';$('project-feedback').textContent='';}
+ function resetProjectForm(){$('project-form').reset();$('project-id').value='';populateProjectComunas();$('project-feedback').textContent='';setFeedbackErrors('project',{}, {nombre:'project-name',region:'project-region',comuna:'project-comuna',descripcion:'project-description',ficha:'project-spec'});}
  async function saveProject(event){
   event.preventDefault();$('project-feedback').textContent='';
   if(staffRole!=='administrador')return;
   const originalId=$('project-id').value||null;
-  const value={nombre:$('project-name').value.trim(),comuna:$('project-comuna').value.trim(),descripcion:$('project-description').value.trim(),ficha_tecnica:$('project-spec').value.trim(),cliente_id:$('project-client').value||null,autoriza_publicacion:$('project-authorized').checked,publicado:$('project-public').checked,actualizado_en:dateNow()};
+  const value={nombre:V.t($('project-name').value),region:$('project-region').value,comuna:$('project-comuna').value,descripcion:V.t($('project-description').value),ficha_tecnica:V.t($('project-spec').value),cliente_id:$('project-client').value||null,autoriza_publicacion:$('project-authorized').checked,publicado:$('project-public').checked,actualizado_en:dateNow()};
   const file=$('project-cover').files[0];
-  if(!value.nombre){$('project-feedback').textContent='Debes indicar un nombre.';return;}
-  if(value.publicado&&!value.autoriza_publicacion){$('project-feedback').textContent='No puedes publicar sin autorización del cliente.';return;}
-  if(file&&(file.size>10485760||!['image/jpeg','image/png','image/webp'].includes(file.type))){$('project-feedback').textContent='La portada debe ser JPG, PNG o WebP de hasta 10 MB.';return;}
+  const errors=projectErrors(value);
+  if(V.projectDuplicate(value,projects,originalId))errors.nombre='Ya existe un proyecto con el mismo nombre, comuna y cliente. Abre el existente con Editar.';
+  setFeedbackErrors('project',errors,{nombre:'project-name',region:'project-region',comuna:'project-comuna',descripcion:'project-description',ficha:'project-spec'});
+  if(Object.keys(errors).length){$('project-feedback').textContent=errors.publicado||'No se guardó el proyecto: revisa los campos marcados.';return;}
+  delete value.region;
+  if(file){const fileError=await V.verifyFile(file,{imageOnly:true,allowWebp:true});
+    if(fileError){$('project-feedback').textContent='Portada: '+fileError;return;}}
   try{
    let savedId=originalId;
    if(demo){
@@ -392,6 +556,8 @@
   if(!id||!file){message('Selecciona un proyecto y un archivo.');return;}
   if(file.size>10485760||file.size===0||!['image/jpeg','image/png','application/pdf'].includes(file.type)){message('El archivo debe ser JPG, PNG o PDF y pesar como máximo 10 MB.');return;}
   if(kind==='foto'&&file.type==='application/pdf'){message('Una fotografía de avance debe ser JPG o PNG.');return;}
+  const fileError=await V.verifyFile(file,{imageOnly:kind==='foto'});
+  if(fileError){message('Archivo privado: '+fileError);return;}
   const visible=$('assets-visible').checked;
   try{
    if(demo){
@@ -434,7 +600,7 @@
    return `<tr><td>${req?folio(req.folio):'—'}</td><td>${n.tipo==='urgente'?'Alerta urgente':'Confirmación'}</td><td>${escapeHtml(n.destinatario)}</td><td>${readableBadge(n.estado)}</td><td>${n.intentos||0}</td><td>${fdate(n.creada_en)}</td></tr>`;
   }).join('')||'<tr><td colspan="6">Sin notificaciones registradas.</td></tr>';
  }
- function showAdminTab(tab){currentTab=tab;all('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));for(const item of ['solicitudes','proyectos','correos'])$('tab-'+item).hidden=item!==tab;}
+ function showAdminTab(tab){currentTab=tab;all('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));for(const item of ['solicitudes','proyectos','correos','servicios'])$('tab-'+item).hidden=item!==tab;}
  function setupTurnstile(){
   if(demo||!cfg.turnstileSiteKey)return;
   const el=$('turnstile-container');el.hidden=false;
@@ -448,10 +614,16 @@
   $('req-corporate').addEventListener('change',e=>{$('corporate-fields').hidden=!e.target.checked;});
   $('req-files').addEventListener('change',renderSelectedFiles);
   $('request-form').addEventListener('submit',handleSubmit);
-  $('request-form').addEventListener('reset',()=>setTimeout(()=>{formErrors({});$('file-list').innerHTML='';$('corporate-fields').hidden=true;},0));
+  $('req-region').addEventListener('change',populateComunas);
+  $('project-region').addEventListener('change',populateProjectComunas);
+  $('service-cancel-edit').addEventListener('click',()=>{cancelServiceEdit();$('service-feedback').textContent='Edición cancelada.';});
+  $('reset-demo-data').addEventListener('click',()=>{if(!demo||staffRole!=='administrador')return;if(!confirm('¿Borrar SOLO los registros de esta demostración local? Se perderán solicitudes, proyectos nuevos y servicios agregados. Supabase no se modificará.'))return;localStorage.removeItem(dbVersion);location.reload();});
+  $('service-add-form').addEventListener('submit',addService);
+  $('copy-folio').addEventListener('click',()=>navigator.clipboard?.writeText($('confirmation-folio').textContent).catch(()=>{}));
+  $('request-form').addEventListener('reset',()=>setTimeout(()=>{formErrors({});$('file-list').innerHTML='';$('corporate-fields').hidden=true;populateComunas();},0));
   $('folder-form').addEventListener('submit',handleFolder);
   $('login-form').addEventListener('submit',signIn);
-  $('demo-login').addEventListener('click',()=>{logged=true;staffRole='administrador';displayAuth().catch(e=>message(formatError(e)));});
+  $('demo-login').addEventListener('click',()=>{logged=true;staffRole=$('demo-role-select').value;displayAuth().catch(e=>message(formatError(e)));});
   $('logout').addEventListener('click',()=>signOut().catch(e=>message(formatError(e))));
   $('status-filter').addEventListener('change',e=>{currentFilter=e.target.value;renderRequests();});
   $('request-search').addEventListener('input',e=>{currentSearch=e.target.value.trim().toLowerCase();renderRequests();});
@@ -465,9 +637,14 @@
  }
  function init(){
   attachEvents();
-  if(demo){$('environment-banner').textContent='MODO DEMOSTRACIÓN LOCAL — Guardado solo en este navegador. Sin Supabase real, sin autenticación y sin envío de correos.';$('demo-login').hidden=false;}
-  else{const connected=initSupabase();$('environment-banner').textContent=connected?'SEFEL · Entorno conectado a Supabase':'CONFIGURACIÓN INCOMPLETA — Supabase no está conectado';if(connected)setupTurnstile();}
+  document.querySelector('.demo-cleanup').hidden=!demo;
+  if(demo){$('environment-banner').textContent='VISTA PREVIA V10.1 · Duplicados y archivos comprobados · Sin Supabase ni correos reales.';$('demo-login').hidden=false;$('demo-roles').hidden=false;}
+  else{const connected=initSupabase();$('environment-banner').textContent=connected?'SEFEL · Entorno conectado a Supabase':'CONFIGURACIÓN INCOMPLETA — Supabase no está conectado';if(connected){setupTurnstile();fetchLiveServices().catch(e=>console.warn('Servicios',e));}}
+  refreshServiceCatalog();
+  initCommunes().catch(e=>message('Catálogo de comunas: '+formatError(e)));
   refreshPublic().catch(e=>message(formatError(e)));
+  const viewFromDjango=document.body.dataset.initialView;
+  if(viewFromDjango&&$('view-'+viewFromDjango))showView(viewFromDjango);
   if(location.hash.startsWith('#')){const desired=location.hash.slice(1);if($('view-'+desired))showView(desired);}
  }
  init();
