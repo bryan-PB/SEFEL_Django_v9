@@ -9,6 +9,18 @@
 {% csrf_token %}
 {% if formulario.non_field_errors %}<div class="django-error">{{ formulario.non_field_errors }}</div>{% endif %}
 {% for campo in formulario %}<div class="django-field">{{ campo.label_tag }} {{ campo }}{% if campo.help_text %}<small>{{ campo.help_text }}</small>{% endif %}{% for error in campo.errors %}<p class="django-error" role="alert">{{ error }}</p>{% endfor %}</div>{% endfor %}
+{{ regiones_json|json_script:"regiones-sefel" }}
+<script>
+const catalogo=JSON.parse(document.getElementById('regiones-sefel').textContent);
+const region=document.getElementById('id_region'),comuna=document.getElementById('id_comuna');
+function filtrarComunas(){
+  const old=comuna.value;const options=region.value===''?[]:(catalogo[Number(region.value)]?.comunas||[]);
+  Array.from(comuna.options).forEach(x=>x.hidden=!options.includes(x.value));
+  if(!options.includes(old))comuna.value='';
+}
+region.addEventListener('change',filtrarComunas);
+filtrarComunas();
+</script>
 {% if turnstile_site_key %}
 <div class="django-field"><label>Verificación anti-bots</label><div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-callback="onTurnstileOK"></div></div>
 <script>function onTurnstileOK(token){document.getElementById('id_turnstile_token').value=token;}</script>

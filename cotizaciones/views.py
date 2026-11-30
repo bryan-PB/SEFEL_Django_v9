@@ -41,11 +41,11 @@ class CotizacionesAPIView(SefelAPIView):
             return Response({"error":"Configura SUPABASE_SECRET_KEY únicamente en el servidor para habilitar esta prueba"},status=503)
         data=form.validated_data
         try:
-            record=supabase_request("POST","/rest/v1/rpc/create_request_v4",elevated=True,payload={
+            record=supabase_request("POST","/rest/v1/rpc/create_request_v5",elevated=True,payload={
                 "p_id":str(uuid4()),"p_nombre":data["nombre"],"p_correo":data["correo"],
                 "p_telefono":data["telefono"],"p_empresa_rut":None,"p_razon_social":None,
                 "p_acepta_correo":False,"p_servicio":data["servicio"],"p_comuna":data["comuna"],
-                "p_descripcion":data["descripcion"],"p_urgente":False,
+                "p_descripcion":data["descripcion"],"p_urgente":data["prioridad"]=="urgente", "p_prioridad":data["prioridad"],
                 "p_orden_compra":None,"p_centro_costo":None,"p_archivos":[],"p_admin_email":None,
             })
         except SupabaseAPIError as e: return self.bad_supabase(e)

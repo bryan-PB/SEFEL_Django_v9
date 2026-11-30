@@ -1,5 +1,6 @@
+import {COMUNAS} from '../_shared/comunas.ts';
 import {createClient} from 'npm:@supabase/supabase-js@2';
-import {json,getCors,isAllowedOrigin,getAdminClient,validateRequest,rutNormalized,sniffMime,MAX_FILE,MAX_TOTAL,keyedHash,safeName} from '../_shared/core.ts';
+import {json,getCors,isAllowedOrigin,getAdminClient,validateRequest,rutNormalized,sniffMime,plausibleFileStructure,MAX_FILE,MAX_TOTAL,keyedHash,safeName} from '../_shared/core.ts';
 
 Deno.serve(async(req)=>{
  const cors=getCors(req);
@@ -9,7 +10,7 @@ Deno.serve(async(req)=>{
  const storagePaths=[];
  let admin=null;
  try {
-  if(!Deno.env.get('ACCESS_HASH_SECRET')) return json({error:'Servidor sin configurar'},503,cors);
+  if((Deno.env.get('ACCESS_HASH_SECRET')||'').length<32) return json({error:'Servidor sin configurar'},503,cors);
   admin=getAdminClient(createClient);
   const form=await req.formData();
   const data={
@@ -19,9 +20,13 @@ Deno.serve(async(req)=>{
    corporativo:form.get('corporativo')==='true',rut_empresa:String(form.get('rut_empresa')||''),
    razon_social:String(form.get('razon_social')||''),orden_compra:String(form.get('orden_compra')||''),
    centro_costo:String(form.get('centro_costo')||''),urgente:form.get('urgente')==='true',
+   prioridad:String(form.get('prioridad')||'normal'),
    acepta_correo:form.get('acepta_correo')==='true',acepta_datos:form.get('acepta_datos')==='true'
   };
-  const errs=validateRequest(data);
+  const {data:availableServices,error:svcError}=await admin.from('servicio').select('id').eq('activo',true);
+  if(svcError)return json({error:'No se pudo validar el catálogo de servicios.'},503,cors);
+  const errs=validateRequest(data,{serviceIds:(availableServices||[]).map(x=>x.id),validCommunes:COMUNAS});
+  if(!['normal','urgente','flexible'].includes(data.prioridad))errs.prioridad='Selecciona una prioridad válida.';
   if(Object.keys(errs).length) return json({error:'Revisa los campos',fields:errs},422,cors);
   const files=form.getAll('archivos');
   if(files.length>3) return json({error:'Se permiten máximo 3 adjuntos por solicitud.'},422,cors);
@@ -34,9 +39,13 @@ Deno.serve(async(req)=>{
    if(total>MAX_TOTAL) return json({error:'Máximo 18 MB sumando todos los archivos.'},422,cors);
    const mime=sniffMime(new Uint8Array(await file.slice(0,16).arrayBuffer()));
    if(!mime) return json({error:`${safeName(file.name)}: solo JPG, PNG o PDF reales.`},422,cors);
+   const extOK=(mime==='image/jpeg'&&/\.jpe?g$/i.test(file.name))||(mime==='image/png'&&/\.png$/i.test(file.name))||(mime==='application/pdf'&&/\.pdf$/i.test(file.name));
+   const tail=new Uint8Array(await file.slice(Math.max(0,file.size-1024)).arrayBuffer());
+   if(!extOK||!plausibleFileStructure(mime,new Uint8Array(await file.slice(0,32).arrayBuffer()),tail,file.size)) return json({error:`${safeName(file.name)}: archivo inválido o incompleto.`},422,cors);
    pending.push({file,mime});
   }
-  // Opcional para desarrollo, obligatorio para un despliegue público si REQUIRE_TURNSTILE=true.
+  // Falla cerrado: la ruta pública no debe aceptar envíos sin protección anti-bot.
+  if(Deno.env.get('REQUIRE_TURNSTILE')!=='true')return json({error:'La recepción pública está temporalmente deshabilitada: falta configurar Turnstile.'},503,cors);
   if(Deno.env.get('REQUIRE_TURNSTILE')==='true'){
    const secret=Deno.env.get('TURNSTILE_SECRET');
    if(!secret) return json({error:'CAPTCHA sin configurar en el servidor.'},503,cors);
@@ -60,14 +69,15 @@ Deno.serve(async(req)=>{
    storagePaths.push(path);
    attached.push({nombre_original:safeName(file.name),ruta_storage:path,tipo_mime:mime,tamano_bytes:file.size});
   }
-  const {data:record,error:saveError}=await admin.rpc('create_request_v4',{
+  const {data:record,error:saveError}=await admin.rpc('create_request_v5',{
    p_id:id,p_nombre:data.nombre,p_correo:data.correo,p_telefono:data.telefono,
    p_empresa_rut:data.corporativo?rutNormalized(data.rut_empresa):null,
    p_razon_social:data.corporativo?data.razon_social.trim():null,p_acepta_correo:data.acepta_correo,
    p_servicio:data.servicio,p_comuna:data.comuna,p_descripcion:data.descripcion,p_urgente:data.urgente,
    p_orden_compra:data.corporativo?data.orden_compra:null,
    p_centro_costo:data.corporativo?data.centro_costo:null,
-   p_archivos:attached,p_admin_email:Deno.env.get('ADMIN_EMAIL')||null
+   p_archivos:attached,p_admin_email:Deno.env.get('ADMIN_EMAIL')||null,
+   p_prioridad:data.prioridad
   });
   if(saveError) throw saveError;
   // Se responde SOLO tras guardar en PostgreSQL; el correo nunca bloquea una solicitud.

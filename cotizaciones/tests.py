@@ -24,3 +24,14 @@ class PruebasCotizacion(SimpleTestCase):
         request=APIRequestFactory().get("/api/cotizaciones/")
         response=CotizacionesAPIView.as_view()(request)
         self.assertIn(response.status_code,(401,403))
+
+class ValidacionesSerializadorV101(SimpleTestCase):
+    def test_prueba_correo_mal_escrito(self):
+        data={"nombre":"PRUEBA SEFEL Cliente","correo":"qa@gmail.cl","telefono":"+56912345678",
+              "servicio":"estructuras","comuna":"Coelemu","descripcion":"[PRUEBA SEFEL] Fabricación metálica demostración"}
+        self.assertFalse(CotizacionPruebaSerializer(data=data).is_valid())
+
+    def test_prueba_descripcion_relleno(self):
+        data={"nombre":"PRUEBA SEFEL Cliente","correo":"qa@example.com","telefono":"+56912345678",
+              "servicio":"estructuras","comuna":"Coelemu","descripcion":"asdfghjk asdfghjk asdfghjk asdfghjk"}
+        self.assertFalse(CotizacionPruebaSerializer(data=data).is_valid())

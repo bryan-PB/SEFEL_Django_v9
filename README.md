@@ -109,3 +109,13 @@ No se cambió ninguna tabla de Supabase, usuario, secreto o función desplegada 
 ### Arranque guiado
 
 En Windows puedes abrir `INICIAR_WINDOWS.bat` desde la carpeta extraída: crea el entorno virtual, instala requisitos, ejecuta migraciones de las tablas propias de Django y abre el servidor. En macOS/Linux usa `bash INICIAR_MAC_LINUX.sh`. Solo instala dependencias tras revisar `requirements.txt`; se requiere conexión a Internet para instalarlas la primera vez.
+
+## Anexo v10.1 — Validaciones y sincronización de la web
+
+La versión 10.1 conserva las aplicaciones Django del trabajo académico. Se actualizaron la plantilla SPA de Django y la carpeta `frontend_estatico` con las mismas reglas del prototipo revisado, mientras que el formulario de `/contacto/` ahora pide confirmar correo, región/comuna, prioridad y valida el contenido y las firmas de archivos con Pillow.
+
+Se agregaron `contacto/validadores.py`, `proyectos/validadores.py`, `servicios/validadores.py`, tests y una migración preparada para Supabase. **No ejecutar el frontend v10.1 en modo real antes de desplegar la migración y la nueva función `submit-request`**. La migración agrega descripción de servicios, prioridad, reglas RLS y la función `create_request_v5`.
+
+Se incorporó un `netlify.toml` que publica únicamente `frontend_estatico/`. Netlify no ejecuta Django. Para alojar Django necesitas un servidor Python y configurar sus variables de entorno.
+
+Para repetir las pruebas una vez instaladas las dependencias: `python manage.py check` y `python manage.py test`. Para ejecutar pruebas JS: `node --experimental-strip-types --test tests/validaciones.test.mjs tests/validaciones_v10_1.test.mjs`.

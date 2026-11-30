@@ -37,6 +37,7 @@ class Cliente(models.Model):
 class Servicio(models.Model):
     id = models.CharField(max_length=30, primary_key=True)
     nombre = models.CharField(max_length=160)
+    descripcion = models.TextField(default="")
     orden = models.IntegerField(default=0)
     activo = models.BooleanField(default=True)
     class Meta:
@@ -55,6 +56,7 @@ class Solicitud(models.Model):
     comuna = models.CharField(max_length=80)
     descripcion = models.TextField()
     urgente = models.BooleanField(default=False)
+    prioridad = models.CharField(max_length=12,default="normal",choices=[("normal","Normal"),("urgente","Urgente"),("flexible","Puede esperar")])
     estado = models.CharField(max_length=20, choices=ESTADOS, default="nueva")
     emitida_en = models.DateField(null=True)
     vigencia_hasta = models.DateField(null=True)

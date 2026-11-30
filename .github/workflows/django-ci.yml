@@ -1,15 +1,12 @@
 name: Django SEFEL CI
 on:
   push:
-    paths: ['SEFEL_Django_v9/**', '.github/workflows/django-ci.yml']
+    paths: ['**/*.py', 'requirements.txt', '.github/workflows/django-ci.yml', 'contacto/**', 'cotizaciones/**', 'proyectos/**', 'servicios/**']
   pull_request:
-    paths: ['SEFEL_Django_v9/**', '.github/workflows/django-ci.yml']
+    paths: ['**/*.py', 'requirements.txt', '.github/workflows/django-ci.yml', 'contacto/**', 'cotizaciones/**', 'proyectos/**', 'servicios/**']
 jobs:
   tests:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: SEFEL_Django_v9
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
