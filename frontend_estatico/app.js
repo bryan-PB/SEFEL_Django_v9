@@ -25,7 +25,7 @@
  };
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
- let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='';
+ let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
  let editingServiceId=null,liveServices=structuredClone(baseServices);
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
@@ -277,6 +277,7 @@
   const values=getFormValues(),files=[...$('req-files').files],errors=validateClient(values,files);
   formErrors(errors);
   if(Object.keys(errors).length){message('Revisa los campos marcados. Se conservaron los datos que ingresaste.','error','form-result');return;}
+  if(!demo&&!turnstileToken){message('Completa primero la verificación anti-bots para enviar la solicitud.','error','form-result');return;}
   const button=$('request-submit');button.disabled=true;button.textContent='Guardando solicitud...';
   try{
    for(const file of files){const fileError=await V.verifyFile(file);if(fileError)throw new Error(file.name+': '+fileError);}
@@ -284,9 +285,13 @@
    showConfirmation(result,values);
    $('request-form').reset();$('corporate-fields').hidden=true;$('file-list').innerHTML='';
    formErrors({});
-   if(window.turnstile?.reset)window.turnstile.reset();turnstileToken='';
   }catch(e){message(`No se pudo enviar la solicitud: ${formatError(e)}. No se ha confirmado su registro.`,'error','form-result');}
-  finally{button.disabled=false;button.textContent='Enviar solicitud';}
+  finally{
+   if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)window.turnstile.reset(turnstileWidgetId);
+   turnstileToken='';
+   button.textContent='Enviar solicitud';
+   refreshTurnstileState();
+  }
  }
  async function fetchPublicProjects(){
   if(demo)return data.projects.filter(p=>p.publicado&&p.autoriza_publicacion&&!V.title(p.nombre,'proyecto')&&!V.description(p.descripcion,{minimum:20,words:4,maximum:2000}));
@@ -601,11 +606,40 @@
   }).join('')||'<tr><td colspan="6">Sin notificaciones registradas.</td></tr>';
  }
  function showAdminTab(tab){currentTab=tab;all('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));for(const item of ['solicitudes','proyectos','correos','servicios'])$('tab-'+item).hidden=item!==tab;}
+ function refreshTurnstileState(){
+  if(demo)return;
+  const notice=$('turnstile-notice'),submit=$('request-submit');
+  if(!cfg.turnstileSiteKey){
+   notice.hidden=false;
+   notice.textContent='Las cotizaciones en línea aún no están habilitadas: falta activar la verificación anti-bots.';
+  }else if(!turnstileToken){
+   notice.hidden=false;
+   notice.textContent='Completa la verificación anti-bots antes de enviar.';
+  }else{
+   notice.hidden=true;
+   notice.textContent='';
+  }
+  submit.disabled=!Boolean(cfg.turnstileSiteKey&&turnstileToken);
+ }
  function setupTurnstile(){
-  if(demo||!cfg.turnstileSiteKey)return;
+  if(demo)return;
+  refreshTurnstileState();
+  if(!cfg.turnstileSiteKey)return;
   const el=$('turnstile-container');el.hidden=false;
-  window.onSefelTurnstile=()=>window.turnstile.render(el,{sitekey:cfg.turnstileSiteKey,callback:token=>{turnstileToken=token},'expired-callback':()=>{turnstileToken=''}});
-  const s=document.createElement('script');s.async=true;s.defer=true;s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onSefelTurnstile&render=explicit';document.head.appendChild(s);
+  window.onSefelTurnstile=()=>{
+   try{
+    turnstileWidgetId=window.turnstile.render(el,{
+     sitekey:cfg.turnstileSiteKey,action:'sefel_cotizacion',
+     callback:token=>{turnstileToken=token;refreshTurnstileState();},
+     'expired-callback':()=>{turnstileToken='';refreshTurnstileState();},
+     'error-callback':()=>{turnstileToken='';refreshTurnstileState();}
+    });
+   }catch(e){turnstileToken='';refreshTurnstileState();}
+  };
+  const s=document.createElement('script');s.async=true;s.defer=true;
+  s.onerror=()=>{turnstileToken='';refreshTurnstileState();};
+  s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onSefelTurnstile&render=explicit';
+  document.head.appendChild(s);
  }
  function attachEvents(){
   all('[data-view]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
@@ -614,6 +648,10 @@
   $('req-corporate').addEventListener('change',e=>{$('corporate-fields').hidden=!e.target.checked;});
   $('req-files').addEventListener('change',renderSelectedFiles);
   $('request-form').addEventListener('submit',handleSubmit);
+  $('request-form').addEventListener('reset',()=>{
+   if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)window.turnstile.reset(turnstileWidgetId);
+   turnstileToken='';refreshTurnstileState();
+  });
   $('req-region').addEventListener('change',populateComunas);
   $('project-region').addEventListener('change',populateProjectComunas);
   $('service-cancel-edit').addEventListener('click',()=>{cancelServiceEdit();$('service-feedback').textContent='Edición cancelada.';});

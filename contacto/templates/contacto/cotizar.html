@@ -22,11 +22,11 @@ region.addEventListener('change',filtrarComunas);
 filtrarComunas();
 </script>
 {% if turnstile_site_key %}
-<div class="django-field"><label>Verificación anti-bots</label><div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-callback="onTurnstileOK"></div></div>
+<div class="django-field"><label>Verificación anti-bots</label><div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-action="sefel_cotizacion" data-callback="onTurnstileOK"></div></div>
 <script>function onTurnstileOK(token){document.getElementById('id_turnstile_token').value=token;}</script>
 <script defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
 {% else %}<p class="django-error">Turnstile aún no está configurado: no se aceptan envíos reales.</p>{% endif %}
 <p class="field-help">El backend usa Supabase y exige CAPTCHA configurado antes de aceptar cotizaciones reales. Este formulario no salta la protección.</p>
-<button class="btn btn-primary" type="submit">Enviar cotización</button>
+<button class="btn btn-primary" type="submit" {% if not turnstile_site_key %}disabled{% endif %}>Enviar cotización</button>
 </form></div><a href="{% url 'cotizar_spa' %}">Volver al formulario original de SEFEL</a>
 {% endblock %}

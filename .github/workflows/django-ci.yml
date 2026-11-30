@@ -1,7 +1,7 @@
 name: Django SEFEL CI
 on:
   push:
-    paths: ['**/*.py', 'requirements.txt', '.github/workflows/django-ci.yml', 'contacto/**', 'cotizaciones/**', 'proyectos/**', 'servicios/**']
+    paths: ['**/*.py', 'requirements.txt', '.github/workflows/django-ci.yml', 'contacto/**', 'cotizaciones/**', 'proyectos/**', 'servicios/**', 'supabase/functions/**', 'tests/turnstile.test.mjs', 'frontend_estatico/**', 'scripts/build_public.sh']
   pull_request:
     paths: ['**/*.py', 'requirements.txt', '.github/workflows/django-ci.yml', 'contacto/**', 'cotizaciones/**', 'proyectos/**', 'servicios/**']
 jobs:
@@ -19,3 +19,14 @@ jobs:
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SECRET_KEY: 'solo-pruebas-github-actions-django-sefel-non-production'
+
+  turnstile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --experimental-strip-types --test tests/turnstile.test.mjs
+      - run: bash scripts/build_public.sh
+      - run: test -s _public_dist/turnstile-config.js

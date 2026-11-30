@@ -1,5 +1,6 @@
 import {COMUNAS} from '../_shared/comunas.ts';
 import {createClient} from 'npm:@supabase/supabase-js@2';
+import {parseHostnames,isValidTurnstileResult} from '../_shared/turnstile.ts';
 import {json,getCors,isAllowedOrigin,getAdminClient,validateRequest,rutNormalized,sniffMime,plausibleFileStructure,MAX_FILE,MAX_TOTAL,keyedHash,safeName} from '../_shared/core.ts';
 
 Deno.serve(async(req)=>{
@@ -44,17 +45,26 @@ Deno.serve(async(req)=>{
    if(!extOK||!plausibleFileStructure(mime,new Uint8Array(await file.slice(0,32).arrayBuffer()),tail,file.size)) return json({error:`${safeName(file.name)}: archivo inválido o incompleto.`},422,cors);
    pending.push({file,mime});
   }
-  // Falla cerrado: la ruta pública no debe aceptar envíos sin protección anti-bot.
-  if(Deno.env.get('REQUIRE_TURNSTILE')!=='true')return json({error:'La recepción pública está temporalmente deshabilitada: falta configurar Turnstile.'},503,cors);
-  if(Deno.env.get('REQUIRE_TURNSTILE')==='true'){
-   const secret=Deno.env.get('TURNSTILE_SECRET');
-   if(!secret) return json({error:'CAPTCHA sin configurar en el servidor.'},503,cors);
+  // Ninguna cotización se registra si Turnstile no está configurado y verificado.
+  if(Deno.env.get('REQUIRE_TURNSTILE')!=='true')return json({error:'La recepción pública todavía no está habilitada.'},503,cors);
+  const secret=Deno.env.get('TURNSTILE_SECRET');
+  const validHosts=parseHostnames(Deno.env.get('TURNSTILE_ALLOWED_HOSTNAMES')||'');
+  if(!secret||!validHosts.length)return json({error:'Verificación anti-bots sin configurar en el servidor.'},503,cors);
+  const token=String(form.get('turnstile_token')||'');
+  if(!token||token.length>2048)return json({error:'Completa la verificación anti-bots.'},422,cors);
+  let verification;
+  try {
    const check=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{
-    method:'POST',body:new URLSearchParams({secret,response:String(form.get('turnstile_token')||''),remoteip:req.headers.get('cf-connecting-ip')||''})
+    method:'POST',signal:AbortSignal.timeout(8000),
+    body:new URLSearchParams({secret,response:token,remoteip:req.headers.get('cf-connecting-ip')||''})
    });
-   const result=await check.json();
-   if(!result.success) return json({error:'Verificación anti-bots fallida. Vuelve a intentarlo.'},403,cors);
+   if(!check.ok)return json({error:'No fue posible comprobar la verificación. Intenta nuevamente.'},503,cors);
+   verification=await check.json();
+  } catch {
+   return json({error:'El servicio de verificación no respondió. Intenta más tarde.'},503,cors);
   }
+  if(!isValidTurnstileResult(verification,validHosts))
+   return json({error:'La verificación anti-bots no es válida para este sitio. Vuelve a intentarlo.'},403,cors);
   const ipHash=await keyedHash(Deno.env.get('ACCESS_HASH_SECRET')!,`solicitud:${req.headers.get('cf-connecting-ip')||req.headers.get('x-real-ip')||req.headers.get('x-forwarded-for')?.split(',')[0]||'unknown'}`);
   const {data:allowed,error:limitError}=await admin.rpc('check_and_record_submission',{p_ip_hash:ipHash});
   if(limitError) throw limitError;

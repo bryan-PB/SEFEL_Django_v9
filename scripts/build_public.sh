@@ -15,6 +15,17 @@ done
 rm -rf "$output_dir"
 mkdir -p "$output_dir"
 cp -a "$source_dir/." "$output_dir/"
+# La sitekey es pública; Netlify la incorpora al archivo que se publica.
+node - <<'NODE'
+const fs = require('node:fs');
+const key = (process.env.TURNSTILE_SITE_KEY || '').trim();
+if (key && !/^[A-Za-z0-9_-]{10,200}$/.test(key)) {
+  console.error('TURNSTILE_SITE_KEY no tiene el formato esperado.');
+  process.exit(1);
+}
+fs.writeFileSync('_public_dist/turnstile-config.js',
+  'window.SEFEL_CONFIG.turnstileSiteKey = ' + JSON.stringify(key) + ';\n');
+NODE
 cat > "$output_dir/_headers" <<'HDR'
 /*
   X-Content-Type-Options: nosniff
