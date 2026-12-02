@@ -28,5 +28,6 @@ jobs:
         with:
           node-version: '22'
       - run: node --experimental-strip-types --test tests/turnstile.test.mjs tests/roles.test.mjs
+      - run: node --check frontend_estatico/app.js
       - run: bash scripts/build_public.sh
       - run: test -s _public_dist/turnstile-config.js
