@@ -1,0 +1,59 @@
+import {createClient} from 'npm:@supabase/supabase-js@2';
+import {json,getCors,isAllowedOrigin,getAdminClient} from '../_shared/core.ts';
+
+// Las operaciones de personal exigen una sesión real de administrador.
+Deno.serve(async(req:Request)=>{
+ const cors=getCors(req);
+ if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
+ if(req.method!=='POST')return json({error:'Método no permitido'},405,cors);
+ if(!isAllowedOrigin(req))return json({error:'Origen no autorizado'},403,cors);
+ try{
+  const authHeader=req.headers.get('authorization')||'';
+  const token=authHeader.startsWith('Bearer ')?authHeader.slice(7):'';
+  if(!token)return json({error:'Inicia sesión primero.'},401,cors);
+  const sup=getAdminClient(createClient);
+  const {data:{user},error:authError}=await sup.auth.getUser(token);
+  if(authError||!user)return json({error:'Sesión inválida.'},401,cors);
+  const {data:profile,error:staffError}=await sup.from('administrador').select('rol,activo').eq('id',user.id).maybeSingle();
+  if(staffError||profile?.rol!=='administrador'||!profile?.activo)
+   return json({error:'Solo el administrador puede gestionar operadores.'},403,cors);
+  const body=await req.json().catch(()=>null);
+  if(!body||typeof body!=='object')return json({error:'Datos inválidos.'},400,cors);
+  if(body.action==='list'){
+   const {data,error}=await sup.from('administrador').select('id,nombre,correo,rol,activo,creado_en').order('creado_en',{ascending:true});
+   if(error)throw error;
+   return json({ok:true,usuarios:data||[]},200,cors);
+  }
+  if(body.action==='invite'){
+   const correo=String(body.correo||'').trim().toLowerCase();
+   const nombre=String(body.nombre||'').trim().replace(/\s+/g,' ');
+   if(correo.length>200||!/^[a-z0-9][a-z0-9._%+\-]{0,63}@[a-z0-9.-]+\.[a-z]{2,}$/.test(correo))
+    return json({error:'Ingresa un correo válido.'},422,cors);
+   if(nombre.length<5||nombre.length>120||!/[\p{L}]/u.test(nombre)||/[<>\r\n]/.test(nombre))
+    return json({error:'Ingresa nombre y apellido válidos.'},422,cors);
+   const {data:existing}=await sup.from('administrador').select('id').eq('correo',correo).maybeSingle();
+   if(existing)return json({error:'Este correo ya tiene una cuenta de personal.'},409,cors);
+   const allowed=(Deno.env.get('ALLOWED_ORIGINS')||'').split(',').map(s=>s.trim());
+   if(!allowed.includes('https://sefel-django-v9.netlify.app'))
+    return json({error:'Falta autorizar el dominio público en Supabase.'},503,cors);
+   const {data:invited,error:inviteError}=await sup.auth.admin.inviteUserByEmail(correo,{redirectTo:'https://sefel-django-v9.netlify.app/#admin'});
+   if(inviteError||!invited.user)return json({error:'No fue posible enviar la invitación. Comprueba Supabase Auth.'},422,cors);
+   const {error:insertError}=await sup.from('administrador').insert({id:invited.user.id,correo,nombre,rol:'operador',activo:true});
+   if(insertError)throw insertError;
+   return json({ok:true,mensaje:'Invitación enviada al operador.'},200,cors);
+  }
+  if(body.action==='set_active'){
+   const id=String(body.id||'');
+   if(!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id))return json({error:'Identificador inválido.'},422,cors);
+   const {data:target}=await sup.from('administrador').select('id,rol').eq('id',id).maybeSingle();
+   if(target?.rol!=='operador')return json({error:'Solo se pueden activar o desactivar operadores.'},403,cors);
+   const {error}=await sup.from('administrador').update({activo:body.activo===true}).eq('id',id).eq('rol','operador');
+   if(error)throw error;
+   return json({ok:true},200,cors);
+  }
+  return json({error:'Operación desconocida.'},400,cors);
+ }catch(e){
+  console.error('staff-management',e instanceof Error?e.message:'Error inesperado');
+  return json({error:'No se pudo completar la operación.'},500,cors);
+ }
+});

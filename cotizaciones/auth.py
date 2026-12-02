@@ -15,6 +15,8 @@ class SupabaseUser:
     @property
     def is_staff(self): return self.rol == "administrador"
     @property
+    def is_operator(self): return self.rol == "operador"
+    @property
     def is_active(self): return True
 
 
@@ -34,7 +36,7 @@ class SupabaseAuthentication(BaseAuthentication):
                  params={"select":"id,rol,activo", "id":"eq." + usuario["id"],"limit":1})
         except SupabaseAPIError:
             raise AuthenticationFailed("No fue posible verificar tu sesión") from None
-        if not profiles or not profiles[0]["activo"] or profiles[0]["rol"] not in ("administrador", "consulta"):
+        if not profiles or not profiles[0]["activo"] or profiles[0]["rol"] not in ("administrador", "operador", "consulta"):
             raise AuthenticationFailed("No tienes permiso para acceder a la intranet")
         return (SupabaseUser(usuario["id"], usuario.get("email", ""), profiles[0]["rol"]), token)
 
