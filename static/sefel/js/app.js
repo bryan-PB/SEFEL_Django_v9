@@ -25,8 +25,8 @@
  };
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
- let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='';
- let editingServiceId=null,liveServices=structuredClone(baseServices);
+ let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
+ let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[];
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
  function currentServices(){return demo?data.services:liveServices;}
@@ -129,6 +129,9 @@
  function setRoleControls(){
   const admin=staffRole==='administrador';
   all('#tab-proyectos input,#tab-proyectos textarea,#tab-proyectos select,#tab-proyectos button,#tab-servicios input,#tab-servicios textarea,#tab-servicios select,#tab-servicios button').forEach(x=>x.disabled=!admin);
+  all('[data-tab]').forEach(x=>{x.hidden=!admin&&x.dataset.tab!=='solicitudes';});
+  $('operator-password-panel').hidden=demo||!logged||staffRole!=='operador';
+  if(!admin&&currentTab!=='solicitudes')showAdminTab('solicitudes');
  }
  function message(text,type='error',id='global-alert'){
   const x=$(id);x.textContent=text;x.hidden=false;x.className=`alert ${type}`;
@@ -277,6 +280,7 @@
   const values=getFormValues(),files=[...$('req-files').files],errors=validateClient(values,files);
   formErrors(errors);
   if(Object.keys(errors).length){message('Revisa los campos marcados. Se conservaron los datos que ingresaste.','error','form-result');return;}
+  if(!demo&&!turnstileToken){message('Completa primero la verificación anti-bots para enviar la solicitud.','error','form-result');return;}
   const button=$('request-submit');button.disabled=true;button.textContent='Guardando solicitud...';
   try{
    for(const file of files){const fileError=await V.verifyFile(file);if(fileError)throw new Error(file.name+': '+fileError);}
@@ -284,9 +288,13 @@
    showConfirmation(result,values);
    $('request-form').reset();$('corporate-fields').hidden=true;$('file-list').innerHTML='';
    formErrors({});
-   if(window.turnstile?.reset)window.turnstile.reset();turnstileToken='';
   }catch(e){message(`No se pudo enviar la solicitud: ${formatError(e)}. No se ha confirmado su registro.`,'error','form-result');}
-  finally{button.disabled=false;button.textContent='Enviar solicitud';}
+  finally{
+   if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)window.turnstile.reset(turnstileWidgetId);
+   turnstileToken='';
+   button.textContent='Enviar solicitud';
+   refreshTurnstileState();
+  }
  }
  async function fetchPublicProjects(){
   if(demo)return data.projects.filter(p=>p.publicado&&p.autoriza_publicacion&&!V.title(p.nombre,'proyecto')&&!V.description(p.descripcion,{minimum:20,words:4,maximum:2000}));
@@ -348,7 +356,7 @@
    }else logged=false;
   }
   $('login-block').hidden=logged;$('admin-block').hidden=!logged;
-  if(logged){$('admin-user-line').textContent=demo?'Modo demostración local · sin autenticar':`${staffEmail} · ${staffRole==='consulta'?'Consulta (solo lectura)':'Administrador'}`;setRoleControls();await refreshDashboard();}
+  if(logged){$('admin-user-line').textContent=demo?'Modo demostración local · sin autenticar':`${staffEmail} · ${staffRole==='consulta'?'Consulta (solo lectura)':staffRole==='operador'?'Operador':'Administrador'}`;setRoleControls();await refreshDashboard();if(staffRole==='administrador')fetchStaff().catch(e=>{$('staff-feedback').textContent=formatError(e);});}
  }
  async function signIn(event){
   event.preventDefault();$('login-error').textContent='';
@@ -396,7 +404,7 @@
  }
  async function viewRequest(id){
   const r=requests.find(x=>x.id===id);if(!r)return;selectedRequest=id;
-  const canWrite=staffRole==='administrador';const canDeleteTest=canWrite&&!demo&&id==='29a91750-1dcc-4e34-acb5-6ed73dd14f81'&&(r.descripcion||'').startsWith('[PRUEBA SEFEL]');let attachments=[],history=[];
+  const canWrite=['administrador','operador'].includes(staffRole),canDates=staffRole==='administrador';const canDeleteTest=canDates&&!demo&&id==='29a91750-1dcc-4e34-acb5-6ed73dd14f81'&&(r.descripcion||'').startsWith('[PRUEBA SEFEL]');let attachments=[],history=[];
   if(demo){attachments=r.archivos||[];history=r.historial||[];}
   else{
    const [a,h]=await Promise.all([
@@ -413,7 +421,7 @@
    <div class="request-details-grid"><p><strong>Cliente</strong>${escapeHtml(r.cliente?.nombre||'—')}</p><p><strong>Correo</strong>${escapeHtml(r.cliente?.correo||'—')}</p><p><strong>Teléfono</strong>${escapeHtml(r.cliente?.telefono||'—')}</p><p><strong>Empresa</strong>${escapeHtml(r.cliente?.empresa?.razon_social||'Particular')} ${escapeHtml(r.cliente?.empresa?.rut_empresa||'')}</p><p><strong>Servicio</strong>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||'—')}</p><p><strong>Comuna</strong>${escapeHtml(r.comuna)}</p><p><strong>Prioridad</strong>${escapeHtml(priorityLabels[r.prioridad]||(r.urgente?'Urgente':'Normal'))}</p><p><strong>Estado actual</strong>${stateLabels[r.estado]}</p><p><strong>Orden de compra</strong>${escapeHtml(r.orden_compra||'—')}</p><p><strong>Centro de costo</strong>${escapeHtml(r.centro_costo||'—')}</p></div>
    <div class="detail-section"><h4>Descripción</h4><p>${escapeHtml(r.descripcion)}</p></div>
    <div class="detail-section"><h4>Adjuntos (${attachments.length})</h4>${attachments.map(a=>`<div class="folder-document"><span>📎 ${escapeHtml(a.nombre_original)}</span>${a.url&&safeUrl(a.url)!=='#'?`<a href="${escapeHtml(safeUrl(a.url))}" target="_blank" rel="noopener noreferrer">Abrir (5 min)</a>`:'<span class="muted">'+(demo?'Archivo de demostración':'No disponible')+'</span>'}</div>`).join('')||'<p class="muted">Sin adjuntos.</p>'}</div>
-   <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha emisión de cotización</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||'')}" ${canWrite?'':'disabled'}></div><div class="field"><label for="detail-expiry">Válida hasta</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" ${canWrite?'':'disabled'}></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteTest?'<button id="detail-delete-test" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar prueba</button>':''}</div>
+   <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha emisión de cotización</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||'')}" ${canDates?'':'disabled'}></div><div class="field"><label for="detail-expiry">Válida hasta</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" ${canDates?'':'disabled'}></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteTest?'<button id="detail-delete-test" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar prueba</button>':''}</div>
    <div class="detail-section"><h4>Historial de estados</h4>${history.map(h=>`<p>${fdate(h.cambiado_en)} · ${escapeHtml(stateLabels[h.estado_anterior]||h.estado_anterior)} → <strong>${escapeHtml(stateLabels[h.estado_nuevo]||h.estado_nuevo)}</strong></p>`).join('')||'<p class="muted">Todavía no hay cambios.</p>'}</div>`;
   $('request-detail').innerHTML=html;$('request-detail').hidden=false;
   $('detail-close').addEventListener('click',()=>{$('request-detail').hidden=true;selectedRequest=null;});
@@ -423,19 +431,33 @@
  }
  async function saveRequestChanges(id){
   const r=requests.find(x=>x.id===id);if(!r)return;
-  const status=$('detail-status').value,issued=$('detail-issued').value||null,expiry=$('detail-expiry').value||null;
-  if(issued&&expiry&&expiry<issued){message('La vigencia no puede ser anterior a la fecha de emisión.');return;}
+  const isAdmin=staffRole==='administrador';
+  if(!isAdmin&&staffRole!=='operador')throw Error('No tienes permiso para modificar solicitudes.');
+  const status=$('detail-status').value;
+  const issued=isAdmin?$('detail-issued').value||null:null;
+  const expiry=isAdmin?$('detail-expiry').value||null:null;
+  if(isAdmin&&issued&&expiry&&expiry<issued){message('La vigencia no puede ser anterior a la fecha de emisión.');return;}
+  if(!isAdmin&&status===r.estado){message('El estado no ha cambiado.','success');return;}
   const btn=$('detail-save');btn.disabled=true;
   try{
    if(demo){
-    const item=data.requests.find(x=>x.id===id);if(item.estado!==status)item.historial.unshift({estado_anterior:item.estado,estado_nuevo:status,cambiado_en:dateNow()});
-    item.estado=status;item.emitida_en=issued;item.vigencia_hasta=expiry;persist();
+    const item=data.requests.find(x=>x.id===id);
+    if(item.estado!==status)item.historial.unshift({estado_anterior:item.estado,estado_nuevo:status,cambiado_en:dateNow()});
+    item.estado=status;
+    if(isAdmin){item.emitida_en=issued;item.vigencia_hasta=expiry;}
+    persist();
    }else{
-    const {error}=await sb.from('solicitud').update({emitida_en:issued,vigencia_hasta:expiry}).eq('id',id);
-    if(error)throw error;
-    if(status!==r.estado){const result=await sb.rpc('change_request_status',{request_id:id,new_status:status});if(result.error)throw result.error;}
+    if(isAdmin){
+     const {error}=await sb.from('solicitud').update({emitida_en:issued,vigencia_hasta:expiry}).eq('id',id);
+     if(error)throw error;
+    }
+    if(status!==r.estado){
+     const result=await sb.rpc('change_request_status',{request_id:id,new_status:status});
+     if(result.error)throw result.error;
+    }
    }
-   await refreshDashboard();message(demo?'Cambios guardados en el navegador de demostración.':'Cambios guardados en Supabase y registrados en el historial.','success');
+   await refreshDashboard();
+   message(demo?'Cambio guardado en la demostración local.':'Estado guardado en Supabase y registrado en el historial.','success');
   }finally{btn.disabled=false;}
  }
  async function deleteTestRequest(id){
@@ -600,12 +622,83 @@
    return `<tr><td>${req?folio(req.folio):'—'}</td><td>${n.tipo==='urgente'?'Alerta urgente':'Confirmación'}</td><td>${escapeHtml(n.destinatario)}</td><td>${readableBadge(n.estado)}</td><td>${n.intentos||0}</td><td>${fdate(n.creada_en)}</td></tr>`;
   }).join('')||'<tr><td colspan="6">Sin notificaciones registradas.</td></tr>';
  }
- function showAdminTab(tab){currentTab=tab;all('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));for(const item of ['solicitudes','proyectos','correos','servicios'])$('tab-'+item).hidden=item!==tab;}
+ function showAdminTab(tab){
+  if(!logged)return;
+  if(staffRole!=='administrador'&&tab!=='solicitudes')return;
+  currentTab=tab;all('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
+  for(const item of ['solicitudes','proyectos','correos','servicios','usuarios'])$('tab-'+item).hidden=item!==tab;
+  if(tab==='usuarios')fetchStaff().catch(e=>{$('staff-feedback').textContent=formatError(e);});
+ }
+ async function fetchStaff(){
+  if(!logged||staffRole!=='administrador')return;
+  if(demo){$('staff-list').innerHTML='<p class="muted">Las invitaciones requieren conexión a Supabase.</p>';return;}
+  const result=await invokeFunction('staff-management',{action:'list'});
+  staffRecords=result.usuarios||[];
+  $('staff-list').innerHTML=staffRecords.map(user=>{
+   return `<div class="service-manager-item"><div><strong>${escapeHtml(user.nombre)}</strong><small>${escapeHtml(user.correo)} · ${escapeHtml(user.rol)} · ${user.activo?'Activo':'Inactivo'}</small></div>${user.rol==='operador'?`<button type="button" class="btn btn-secondary small" data-toggle-user="${escapeHtml(user.id)}">${user.activo?'Desactivar':'Activar'}</button>`:''}</div>`;
+  }).join('')||'<p class="muted">Sin usuarios.</p>';
+  all('[data-toggle-user]').forEach(button=>button.addEventListener('click',async()=>{
+   const u=staffRecords.find(x=>x.id===button.dataset.toggleUser);
+   if(!u||u.rol!=='operador'||!window.confirm((u.activo?'¿Desactivar':'¿Activar')+' a '+u.nombre+'?'))return;
+   button.disabled=true;
+   try{
+    await invokeFunction('staff-management',{action:'set_active',id:u.id,activo:!u.activo});
+    $('staff-feedback').textContent='Permiso actualizado.';await fetchStaff();
+   }catch(e){$('staff-feedback').textContent=formatError(e);button.disabled=false;}
+  }));
+ }
+ async function inviteStaff(event){
+  event.preventDefault();
+  if(!logged||staffRole!=='administrador'||demo)return;
+  const button=$('staff-invite-submit');button.disabled=true;
+  try{
+   const result=await invokeFunction('staff-management',{action:'invite',nombre:$('staff-name').value,correo:$('staff-email').value});
+   $('staff-feedback').textContent=result.mensaje||'Invitación enviada.';$('staff-invite-form').reset();await fetchStaff();
+  }catch(e){$('staff-feedback').textContent=formatError(e);}finally{button.disabled=false;}
+ }
+ async function updateOperatorPassword(event){
+  event.preventDefault();
+  if(demo||staffRole!=='operador')return;
+  const password=$('operator-new-password').value;
+  if(password.length<12){$('operator-password-feedback').textContent='Usa al menos 12 caracteres.';return;}
+  const {error}=await sb.auth.updateUser({password});
+  $('operator-password-feedback').textContent=error?'No se pudo guardar: '+error.message:'Contraseña guardada.';
+  if(!error)$('operator-new-password').value='';
+ }
+ function refreshTurnstileState(){
+  if(demo)return;
+  const notice=$('turnstile-notice'),submit=$('request-submit');
+  if(!cfg.turnstileSiteKey){
+   notice.hidden=false;
+   notice.textContent='Las cotizaciones en línea aún no están habilitadas: falta activar la verificación anti-bots.';
+  }else if(!turnstileToken){
+   notice.hidden=false;
+   notice.textContent='Completa la verificación anti-bots antes de enviar.';
+  }else{
+   notice.hidden=true;
+   notice.textContent='';
+  }
+  submit.disabled=!Boolean(cfg.turnstileSiteKey&&turnstileToken);
+ }
  function setupTurnstile(){
-  if(demo||!cfg.turnstileSiteKey)return;
+  if(demo)return;
+  refreshTurnstileState();
+  if(!cfg.turnstileSiteKey)return;
   const el=$('turnstile-container');el.hidden=false;
-  window.onSefelTurnstile=()=>window.turnstile.render(el,{sitekey:cfg.turnstileSiteKey,callback:token=>{turnstileToken=token},'expired-callback':()=>{turnstileToken=''}});
-  const s=document.createElement('script');s.async=true;s.defer=true;s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onSefelTurnstile&render=explicit';document.head.appendChild(s);
+  window.onSefelTurnstile=()=>{
+   try{
+    turnstileWidgetId=window.turnstile.render(el,{
+     sitekey:cfg.turnstileSiteKey,action:'sefel_cotizacion',
+     callback:token=>{turnstileToken=token;refreshTurnstileState();},
+     'expired-callback':()=>{turnstileToken='';refreshTurnstileState();},
+     'error-callback':()=>{turnstileToken='';refreshTurnstileState();}
+    });
+   }catch(e){turnstileToken='';refreshTurnstileState();}
+  };
+  const s=document.createElement('script');s.async=true;s.defer=true;
+  s.onerror=()=>{turnstileToken='';refreshTurnstileState();};
+  s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onSefelTurnstile&render=explicit';
+  document.head.appendChild(s);
  }
  function attachEvents(){
   all('[data-view]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
@@ -614,6 +707,10 @@
   $('req-corporate').addEventListener('change',e=>{$('corporate-fields').hidden=!e.target.checked;});
   $('req-files').addEventListener('change',renderSelectedFiles);
   $('request-form').addEventListener('submit',handleSubmit);
+  $('request-form').addEventListener('reset',()=>{
+   if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)window.turnstile.reset(turnstileWidgetId);
+   turnstileToken='';refreshTurnstileState();
+  });
   $('req-region').addEventListener('change',populateComunas);
   $('project-region').addEventListener('change',populateProjectComunas);
   $('service-cancel-edit').addEventListener('click',()=>{cancelServiceEdit();$('service-feedback').textContent='Edición cancelada.';});
@@ -625,6 +722,9 @@
   $('login-form').addEventListener('submit',signIn);
   $('demo-login').addEventListener('click',()=>{logged=true;staffRole=$('demo-role-select').value;displayAuth().catch(e=>message(formatError(e)));});
   $('logout').addEventListener('click',()=>signOut().catch(e=>message(formatError(e))));
+  $('staff-invite-form').addEventListener('submit',inviteStaff);
+  $('staff-refresh').addEventListener('click',()=>fetchStaff().catch(e=>{$('staff-feedback').textContent=formatError(e);}));
+  $('operator-password-form').addEventListener('submit',updateOperatorPassword);
   $('status-filter').addEventListener('change',e=>{currentFilter=e.target.value;renderRequests();});
   $('request-search').addEventListener('input',e=>{currentSearch=e.target.value.trim().toLowerCase();renderRequests();});
   $('refresh-requests').addEventListener('click',()=>refreshDashboard().catch(e=>message(formatError(e))));

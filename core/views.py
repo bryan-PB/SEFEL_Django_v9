@@ -1,9 +1,10 @@
 """Vistas con render() como en GAIA; cada ruta abre una sección del sitio SEFEL."""
 from django.shortcuts import render
+from django.conf import settings
 
 
 def _pagina(request, vista):
-    return render(request, "core/index.html", {"initial_view": vista})
+    return render(request, "core/index.html", {"initial_view": vista, "turnstile_site_key": settings.TURNSTILE_SITE_KEY})
 
 
 def home(request): return _pagina(request, "inicio")
