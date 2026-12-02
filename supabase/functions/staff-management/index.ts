@@ -1,5 +1,6 @@
 import {createClient} from 'npm:@supabase/supabase-js@2';
 import {json,getCors,isAllowedOrigin,getAdminClient} from '../_shared/core.ts';
+import {validStaffName,validStaffEmail} from '../_shared/staff-validation.ts';
 
 // Las operaciones de personal exigen una sesión real de administrador.
 Deno.serve(async(req:Request)=>{
@@ -27,9 +28,9 @@ Deno.serve(async(req:Request)=>{
   if(body.action==='invite'){
    const correo=String(body.correo||'').trim().toLowerCase();
    const nombre=String(body.nombre||'').trim().replace(/\s+/g,' ');
-   if(correo.length>200||!/^[a-z0-9][a-z0-9._%+\-]{0,63}@[a-z0-9.-]+\.[a-z]{2,}$/.test(correo))
+   if(!validStaffEmail(correo))
     return json({error:'Ingresa un correo válido.'},422,cors);
-   if(nombre.length<5||nombre.length>120||!/[\p{L}]/u.test(nombre)||/[<>\r\n]/.test(nombre))
+   if(!validStaffName(nombre))
     return json({error:'Ingresa nombre y apellido válidos.'},422,cors);
    const {data:existing}=await sup.from('administrador').select('id').eq('correo',correo).maybeSingle();
    if(existing)return json({error:'Este correo ya tiene una cuenta de personal.'},409,cors);

@@ -132,8 +132,8 @@
 <p id="staff-feedback" class="field-help" role="status"></p><div id="staff-list" class="service-manager-list"></div>
 <button id="staff-refresh" class="btn btn-secondary small" type="button">Actualizar lista</button></div>
 <div class="card"><h3>Invitar operador</h3><p class="muted">La invitación se envía a un correo real y permite crear una contraseña propia.</p>
-<form id="staff-invite-form"><div class="field"><label for="staff-name">Nombre completo</label><input id="staff-name" required maxlength="120" minlength="5"></div>
-<div class="field"><label for="staff-email">Correo del operador</label><input id="staff-email" type="email" required maxlength="200"></div>
+<form id="staff-invite-form" novalidate><div class="field"><label for="staff-name">Nombre completo</label><input id="staff-name" type="text" autocomplete="name" required maxlength="120" minlength="5" aria-describedby="staff-name-error"><span class="field-error" id="staff-name-error" data-staff-error="nombre" role="status"></span></div>
+<div class="field"><label for="staff-email">Correo del operador</label><input id="staff-email" type="email" autocomplete="email" required maxlength="200" aria-describedby="staff-email-error"><span class="field-error" id="staff-email-error" data-staff-error="correo" role="status"></span></div>
 <button id="staff-invite-submit" class="btn btn-primary" type="submit">Enviar invitación</button></form></div></div></div>
 <div class="card slim" hidden id="operator-password-panel"><h3>Seguridad de tu cuenta</h3><p class="muted">Si te invitaron por correo, guarda tu propia contraseña para los siguientes accesos.</p>
 <form id="operator-password-form"><div class="field"><label for="operator-new-password">Nueva contraseña (mínimo 12 caracteres)</label><input id="operator-new-password" type="password" minlength="12" autocomplete="new-password" required></div>
