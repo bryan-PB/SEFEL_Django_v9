@@ -35,3 +35,35 @@ class ValidacionesSerializadorV101(SimpleTestCase):
         data={"nombre":"PRUEBA SEFEL Cliente","correo":"qa@example.com","telefono":"+56912345678",
               "servicio":"estructuras","comuna":"Coelemu","descripcion":"asdfghjk asdfghjk asdfghjk asdfghjk"}
         self.assertFalse(CotizacionPruebaSerializer(data=data).is_valid())
+
+class PruebasRolOperador(SimpleTestCase):
+    def test_operador_cambia_estado_sin_editar_fechas(self):
+        from unittest.mock import patch
+        from rest_framework.test import force_authenticate
+        from .auth import SupabaseUser
+        from .views import CotizacionDetalleAPIView
+        uid="32cfbfb5-7a4e-4be6-a1cb-0badadf14a09"
+        request=APIRequestFactory().patch("/api/cotizaciones/"+uid+"/",{"estado":"en_evaluacion"},format="json")
+        force_authenticate(request,user=SupabaseUser(uid,"operador@example.com","operador"),token="test-token")
+        with patch("cotizaciones.views.supabase_request",return_value=None) as remote:
+            response=CotizacionDetalleAPIView.as_view()(request,id=uid)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(remote.call_count,1)
+        self.assertIn("change_request_status",remote.call_args.args[1])
+
+    def test_operador_no_edita_fechas(self):
+        from rest_framework.test import force_authenticate
+        from .auth import SupabaseUser
+        from .views import CotizacionDetalleAPIView
+        uid="32cfbfb5-7a4e-4be6-a1cb-0badadf14a09"
+        request=APIRequestFactory().patch("/api/cotizaciones/"+uid+"/",{"estado":"cotizada","emitida_en":"2026-12-02"},format="json")
+        force_authenticate(request,user=SupabaseUser(uid,"operador@example.com","operador"),token="test-token")
+        self.assertEqual(CotizacionDetalleAPIView.as_view()(request,id=uid).status_code,403)
+
+    def test_operador_no_crea_cotizaciones(self):
+        from rest_framework.test import force_authenticate
+        from .auth import SupabaseUser
+        uid="32cfbfb5-7a4e-4be6-a1cb-0badadf14a09"
+        request=APIRequestFactory().post("/api/cotizaciones/",{},format="json")
+        force_authenticate(request,user=SupabaseUser(uid,"operador@example.com","operador"),token="test-token")
+        self.assertEqual(CotizacionesAPIView.as_view()(request).status_code,403)

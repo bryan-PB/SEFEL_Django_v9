@@ -59,8 +59,11 @@ class CotizacionDetalleAPIView(SefelAPIView):
         except (ValueError,TypeError): return None
 
     def patch(self, request, id):
-        if not request.user.is_staff:
-            return Response({"error":"Solo administrador"},status=403)
+        # El operador modifica solamente el estado; las fechas quedan en manos del administrador.
+        if request.user.rol not in ("administrador","operador"):
+            return Response({"error":"Sin permiso"},status=403)
+        if request.user.rol == "operador" and any(k in request.data for k in ("emitida_en","vigencia_hasta")):
+            return Response({"error":"Un operador solo puede cambiar el estado"},status=403)
         registro=self.validar_id(id)
         if not registro: return Response({"error":"ID inválido"}, status=400)
         serializer=CambiarEstadoSerializer(data=request.data)
@@ -71,7 +74,7 @@ class CotizacionDetalleAPIView(SefelAPIView):
                              payload={"request_id":registro,"new_status":serializer.validated_data["estado"]})
             fields={}
             for key in ("emitida_en","vigencia_hasta"):
-                if key in serializer.validated_data:
+                if request.user.is_staff and key in serializer.validated_data:
                     val=serializer.validated_data[key]
                     fields[key]=val.isoformat() if val else None
             if fields:
