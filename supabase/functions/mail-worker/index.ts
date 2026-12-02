@@ -1,94 +1,49 @@
 import {createClient} from 'npm:@supabase/supabase-js@2';
-import {json,getAdminClient} from '../_shared/core.ts';
-
-function base64url(bytes){
- let binary=''; for(const b of bytes)binary+=String.fromCharCode(b);
- return btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-}
-function b64(value){return base64url(new TextEncoder().encode(value));}
-function encodedHeader(value){
- const bytes=new TextEncoder().encode(value);let binary='';for(const x of bytes)binary+=String.fromCharCode(x);
- return `=?UTF-8?B?${btoa(binary)}?=`;
-}
-async function gmailToken(){
- const r=await fetch('https://oauth2.googleapis.com/token',{
-  method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},
-  body:new URLSearchParams({
-   client_id:Deno.env.get('GMAIL_CLIENT_ID')!,client_secret:Deno.env.get('GMAIL_CLIENT_SECRET')!,
-   refresh_token:Deno.env.get('GMAIL_REFRESH_TOKEN')!,grant_type:'refresh_token'
-  })
- });
- if(!r.ok) throw new Error('No se pudo renovar el token de Gmail');
- const token=await r.json();
- if(!token.access_token) throw new Error('Respuesta OAuth inválida');
- return token.access_token;
-}
-async function sendGmail(token,to,subject,body){
- const sender=Deno.env.get('GMAIL_FROM')!;
- // Impide inyección de encabezados con entradas almacenadas.
- if(!/^[^\s@\r\n]+@[^\s@\r\n]+\.[^\s@\r\n]+$/.test(sender) ||
-    !/^[^\s@\r\n]+@[^\s@\r\n]+\.[^\s@\r\n]+$/.test(to)) throw new Error('Dirección de correo inválida');
- const message=[
-  `From: ${sender}`,`To: ${to}`,`Subject: ${encodedHeader(subject)}`,
-  'MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64',
-  '',(() => { const x=b64(body).replace(/-/g,'+').replace(/_/g,'/'); const padded=x+'='.repeat((4-x.length%4)%4); return padded.match(/.{1,76}/g)?.join('\r\n')||''; })()
- ].join('\r\n');
- const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{
-  method:'POST',headers:{'authorization':`Bearer ${token}`,'content-type':'application/json'},
-  body:JSON.stringify({raw:b64(message)})
- });
- if(!r.ok) throw new Error(`Gmail API respondió HTTP ${r.status}`);
- const result=await r.json();
- return String(result.id||'confirmado').slice(0,100);
-}
-
-Deno.serve(async(req)=>{
- if(req.method!=='POST') return json({error:'Método no permitido'},405);
- const expected=Deno.env.get('MAIL_DISPATCH_SECRET');
- if(!expected||req.headers.get('x-internal-secret')!==expected) return json({error:'No autorizado'},401);
+const json=(v:any,s=200)=>new Response(JSON.stringify(v),{status:s,headers:{'content-type':'application/json','cache-control':'no-store'}});
+const base64=(x:string)=>{const bytes=new TextEncoder().encode(x);let bin='';for(const b of bytes)bin+=String.fromCharCode(b);return btoa(bin);};
+const b64url=(x:string)=>base64(x).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+async function token(){const req=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:Deno.env.get('GMAIL_CLIENT_ID')!,client_secret:Deno.env.get('GMAIL_CLIENT_SECRET')!,refresh_token:Deno.env.get('GMAIL_REFRESH_TOKEN')!,grant_type:'refresh_token'})});if(!req.ok)throw Error('OAuth token unavailable');const result=await req.json();if(!result.access_token)throw Error('OAuth token missing');return result.access_token;}
+async function send(token:string,to:string,subject:string,body:string){const from=Deno.env.get('GMAIL_FROM')!;const valid=(v:string)=>/^[^\s@\r\n]+@[^\s@\r\n]+\.[^\s@\r\n]+$/.test(v);if(!valid(from)||!valid(to))throw Error('Email address invalid');const encodedSubject='=?UTF-8?B?'+base64(subject)+'?=';const lines=['From: '+from,'To: '+to,'Subject: '+encodedSubject,'MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',base64(body).match(/.{1,76}/g)?.join('\r\n')||''];const raw=b64url(lines.join('\r\n'));const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({raw})});if(!r.ok){
+  // Solo se conserva el código del problema, nunca tokens ni respuesta completa.
+  let reason='unknown';
+  try{
+   const payload=await r.json();
+   const candidate=payload?.error?.errors?.[0]?.reason||payload?.error?.status;
+   if(typeof candidate==='string'&&/^[A-Za-z0-9_.-]{1,64}$/.test(candidate))reason=candidate;
+  }catch{}
+  throw Error('Gmail HTTP '+r.status+' '+reason);
+ }const result=await r.json();return String(result.id||'confirmed').slice(0,100);}
+Deno.serve(async(req:Request)=>{
+ if(req.method!=='POST')return json({error:'Método no permitido'},405);
+ const secret=Deno.env.get('MAIL_DISPATCH_SECRET');
+ if(!secret||secret.length<32||req.headers.get('x-internal-secret')!==secret)return json({error:'No autorizado'},401);
  const required=['GMAIL_CLIENT_ID','GMAIL_CLIENT_SECRET','GMAIL_REFRESH_TOKEN','GMAIL_FROM'];
- if(required.some(x=>!Deno.env.get(x))) return json({error:'Gmail aún no configurado. Los correos permanecen pendientes.'},503);
- try {
-  const admin=getAdminClient(createClient);
-  const {data:claimed,error:claimError}=await admin.rpc('claim_notifications',{p_max:15});
-  if(claimError) throw claimError;
-  if(!claimed?.length) return json({ok:true,procesadas:0});
-  let token;
-  try{token=await gmailToken();}catch(error){
-   for(const n of claimed) await admin.from('notificacion').update({
-    estado:n.intentos>=5?'fallida':'pendiente',proximo_intento:new Date(Date.now()+2*60000).toISOString(),
-    respuesta:'No se pudo obtener el token OAuth',actualizado_en:new Date().toISOString()
-   }).eq('id',n.id);
-   throw error;
-  }
-  let sent=0,failed=0;
-  for(const item of claimed){
-   try{
-    const {data:request,error:reqError}=await admin.from('solicitud')
-     .select('folio,comuna,descripcion,urgente,servicio:servicio_id(nombre),cliente:cliente_id(nombre)')
-     .eq('id',item.solicitud_id).single();
-    if(reqError) throw reqError;
-    const folio=`SEF-${String(request.folio).padStart(6,'0')}`;
-    const subject=item.tipo==='urgente'?`[URGENTE] Nueva solicitud ${folio}`:`SEFEL: solicitud ${folio} recibida`;
-    const body=item.tipo==='urgente'
-      ?`SEFEL Ingeniería & Construcción\n\nSe recibió una solicitud URGENTE.\nFolio: ${folio}\nServicio: ${request.servicio?.nombre||'Servicio'}\nComuna: ${request.comuna}\n\nRevisar el panel administrativo para acceder a los antecedentes.\n\nMensaje automático.`
-      :`Hola ${request.cliente?.nombre||'cliente'},\n\nRecibimos tu solicitud de cotización en SEFEL Ingeniería & Construcción.\nFolio: ${folio}\nServicio: ${request.servicio?.nombre||'Servicio'}\nComuna: ${request.comuna}\n\nNuestro equipo revisará los antecedentes y te contactará por correo electrónico.\nEste mensaje confirma la recepción, no constituye una cotización aprobada.\n\nSEFEL Ingeniería & Construcción`;
-    const remoteId=await sendGmail(token,item.destinatario,subject,body);
-    const {error:updateError}=await admin.from('notificacion').update({
-     estado:'enviada',enviada_en:new Date().toISOString(),actualizado_en:new Date().toISOString(),respuesta:`Gmail id ${remoteId}`
-    }).eq('id',item.id);
-    if(updateError) throw updateError;
-    sent++;
-   }catch(e){
-    failed++;
-    const attempt=item.intentos||1;
-    await admin.from('notificacion').update({
-     estado:attempt>=5?'fallida':'pendiente',
-     proximo_intento:new Date(Date.now()+Math.min(2**attempt*60000,3600000)).toISOString(),
-     respuesta:e instanceof Error?e.message.slice(0,160):'Error temporal',actualizado_en:new Date().toISOString()
-    }).eq('id',item.id);
-   }
-  }
-  return json({ok:true,procesadas:claimed.length,enviadas:sent,reintentos:failed});
- }catch(e){console.error('mail-worker',e instanceof Error?e.message:'error');return json({error:'No se pudo ejecutar el despacho; quedan reintentos pendientes.'},500);}
+ if(required.some(x=>!Deno.env.get(x)))return json({error:'Gmail aún no está configurado: correos en cola'},503);
+ try{
+ const url=Deno.env.get('SUPABASE_URL')!,key=Deno.env.get('SUPABASE_SECRET_KEY')||Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+ if(!url||!key)throw Error('Supabase credentials missing');
+ const sup=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
+ const {data:items,error}=await sup.rpc('claim_notifications',{p_max:15});if(error)throw error;
+ if(!items?.length)return json({ok:true,procesadas:0});
+ let bearer:string;try{bearer=await token();}catch(err){
+ for(const n of items){await sup.from('notificacion').update({estado:n.intentos>=5?'fallida':'pendiente',proximo_intento:new Date(Date.now()+120000).toISOString(),respuesta:'No fue posible renovar el token OAuth',actualizado_en:new Date().toISOString()}).eq('id',n.id);}
+ throw err;
+ }
+ let sent=0,failed=0;
+ for(const item of items){
+ try{
+ const {data:request,error:re}=await sup.from('solicitud').select('folio,comuna,servicio:servicio_id(nombre),cliente:cliente_id(nombre)').eq('id',item.solicitud_id).single();if(re)throw re;
+ const folio='SEF-'+String(request.folio).padStart(6,'0');
+ const name=request.cliente?.nombre||'cliente',service=request.servicio?.nombre||'Servicio';
+ const subj=item.tipo==='urgente'?'[URGENTE] Nueva solicitud '+folio:'SEFEL: solicitud '+folio+' recibida';
+ const body=item.tipo==='urgente'?'Nueva solicitud URGENTE en SEFEL.\nFolio: '+folio+'\nServicio: '+service+'\nComuna: '+request.comuna+'\nRevisa la intranet para consultar antecedentes.':'Hola '+name+',\n\nRecibimos tu solicitud de cotización en SEFEL.\nFolio: '+folio+'\nServicio: '+service+'\nComuna: '+request.comuna+'\n\nNuestro equipo evaluará los antecedentes y te contactará por correo. Esta recepción no equivale a una cotización aprobada.';
+ const messageId=await send(bearer,item.destinatario,subj,body);
+ const {error:ue}=await sup.from('notificacion').update({estado:'enviada',enviada_en:new Date().toISOString(),actualizado_en:new Date().toISOString(),respuesta:'Gmail id '+messageId}).eq('id',item.id);if(ue)throw ue;sent++;
+ }catch(err){
+ failed++;const attempt=item.intentos||1;
+ await sup.from('notificacion').update({estado:attempt>=5?'fallida':'pendiente',proximo_intento:new Date(Date.now()+Math.min(2**attempt*60000,3600000)).toISOString(),respuesta:err instanceof Error?err.message.slice(0,150):'Error de correo',actualizado_en:new Date().toISOString()}).eq('id',item.id);
+ }
+ }
+ return json({ok:true,procesadas:items.length,enviadas:sent,reintentos:failed});
+ }catch(err){console.error('mail-worker',err);return json({error:'No se pudo procesar cola, queda para reintento'},500);}
 });
