@@ -647,13 +647,36 @@
    }catch(e){$('staff-feedback').textContent=formatError(e);button.disabled=false;}
   }));
  }
+ function validateStaffField(field){
+  const input=$(field==='nombre'?'staff-name':'staff-email');
+  const error=field==='nombre'?V.name(input.value):V.email(input.value);
+  input.setAttribute('aria-invalid',String(Boolean(error)));
+  const target=document.querySelector(`[data-staff-error="${field}"]`);
+  if(target)target.textContent=error||'';
+  return error;
+ }
  async function inviteStaff(event){
   event.preventDefault();
   if(!logged||staffRole!=='administrador'||demo)return;
+  // La validación del navegador informa por campo; la función de Supabase comprueba de nuevo.
+  const nameError=validateStaffField('nombre');
+  const emailError=validateStaffField('correo');
+  if(nameError||emailError){
+   $('staff-feedback').textContent='Revisa los campos marcados antes de enviar la invitación.';
+   $(nameError?'staff-name':'staff-email').focus();
+   return;
+  }
   const button=$('staff-invite-submit');button.disabled=true;
+  $('staff-feedback').textContent='';
   try{
-   const result=await invokeFunction('staff-management',{action:'invite',nombre:$('staff-name').value,correo:$('staff-email').value});
-   $('staff-feedback').textContent=result.mensaje||'Invitación enviada.';$('staff-invite-form').reset();await fetchStaff();
+   const result=await invokeFunction('staff-management',{
+    action:'invite',nombre:V.t($('staff-name').value),correo:V.t($('staff-email').value).toLowerCase()
+   });
+   $('staff-feedback').textContent=result.mensaje||'Invitación enviada.';
+   $('staff-invite-form').reset();
+   $('staff-name').removeAttribute('aria-invalid');
+   $('staff-email').removeAttribute('aria-invalid');
+   await fetchStaff();
   }catch(e){$('staff-feedback').textContent=formatError(e);}finally{button.disabled=false;}
  }
  async function updateOperatorPassword(event){
@@ -723,6 +746,12 @@
   $('demo-login').addEventListener('click',()=>{logged=true;staffRole=$('demo-role-select').value;displayAuth().catch(e=>message(formatError(e)));});
   $('logout').addEventListener('click',()=>signOut().catch(e=>message(formatError(e))));
   $('staff-invite-form').addEventListener('submit',inviteStaff);
+  for(const [id,field] of [['staff-name','nombre'],['staff-email','correo']]){
+   $(id).addEventListener('blur',()=>validateStaffField(field));
+   $(id).addEventListener('input',()=>{
+    if($(id).getAttribute('aria-invalid')==='true')validateStaffField(field);
+   });
+  }
   $('staff-refresh').addEventListener('click',()=>fetchStaff().catch(e=>{$('staff-feedback').textContent=formatError(e);}));
   $('operator-password-form').addEventListener('submit',updateOperatorPassword);
   $('status-filter').addEventListener('change',e=>{currentFilter=e.target.value;renderRequests();});
