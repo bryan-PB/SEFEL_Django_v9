@@ -12,6 +12,16 @@
       return 'El nombre debe contener nombre y apellido con letras, sin números ni símbolos.';
     return null;
   };
+  // Registro de clientes: detectar nombres de relleno además de exigir nombre y apellido.
+  // No pretende determinar si un nombre es real; evita patrones obviamente erróneos.
+  const clientName = raw => {
+    const s=t(raw);
+    if(/([\\p{L}])\\1{3,}/iu.test(s))return 'Evita repetir una misma letra cuatro veces seguidas en tu nombre.';
+    const basic=name(s);
+    if(basic)return basic;
+    if(lowQuality(s))return 'Escribe tu nombre y apellido reales, sin secuencias de prueba.';
+    return null;
+  };
   const email = raw => {
     const s=t(raw).toLowerCase();
     if(s.length>200 || s.length<6 || s.includes('..') || !/^[a-z0-9][a-z0-9._%+\-]{0,63}@[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?)+$/.test(s))
@@ -99,6 +109,6 @@
     }
     return null;
   }
-  root.SEFEL_VALIDATORS={t,letters,name,email,confirmEmail,phone,title,company,description,service,lowQuality,projectDuplicate,verifyFile};
+  root.SEFEL_VALIDATORS={t,letters,name,clientName,email,confirmEmail,phone,title,company,description,service,lowQuality,projectDuplicate,verifyFile};
   if(typeof module==='object'&&module.exports)module.exports=root.SEFEL_VALIDATORS;
 })(typeof window!=='undefined'?window:globalThis);
