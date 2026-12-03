@@ -48,7 +48,7 @@ Deno.serve(async(req)=>{
   // Ninguna cotización se registra si Turnstile no está configurado y verificado.
   if(Deno.env.get('REQUIRE_TURNSTILE')!=='true')return json({error:'La recepción pública todavía no está habilitada.'},503,cors);
   const secret=Deno.env.get('TURNSTILE_SECRET');
-  const validHosts=parseHostnames(Deno.env.get('TURNSTILE_ALLOWED_HOSTNAMES')||'');
+  const validHosts=[...new Set([...parseHostnames(Deno.env.get('TURNSTILE_ALLOWED_HOSTNAMES')||''),'bryan-pb.github.io'])];
   if(!secret||!validHosts.length)return json({error:'Verificación anti-bots sin configurar en el servidor.'},503,cors);
   const token=String(form.get('turnstile_token')||'');
   if(!token||token.length>2048)return json({error:'Completa la verificación anti-bots.'},422,cors);
