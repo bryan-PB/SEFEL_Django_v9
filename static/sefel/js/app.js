@@ -24,7 +24,7 @@
   codes:{},folderTries:0,folderUntil:0,nextFolio:1
  };
  const data=loadDemo();
- let sb=null,logged=false,staffRole='administrador',staffEmail='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
+ let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
  let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
@@ -166,6 +166,7 @@
   if(!$("view-"+name))return;
   currentView=name;all('.view').forEach(e=>e.classList.toggle('shown',e.id==='view-'+name));
   all('.nav-link').forEach(e=>e.classList.toggle('active',e.dataset.view===name));
+  $('header-account').classList.toggle('active',name==='admin');
   $('navigation').classList.remove('open');$('mobile-menu').setAttribute('aria-expanded','false');
   clearMessage();window.scrollTo({top:0,behavior:'auto'});
   if(name==='portafolio'||name==='inicio')refreshPublic().catch(e=>message(formatError(e)));
@@ -383,16 +384,29 @@
   });
   return true;
  }
+ // El nombre se obtiene del perfil autorizado de Supabase, nunca del correo ni de datos del formulario.
+ function updateHeaderAccount(){
+  const button=$('header-account');
+  const greeting=logged?('Hola, '+(staffName||'Personal SEFEL')):'Iniciar sesión';
+  const shortGreeting=logged?('Hola, '+((staffName||'Personal').split(/\s+/)[0])):'Iniciar sesión';
+  $('header-account-label').textContent=greeting;
+  $('header-account-mobile').textContent=shortGreeting;
+  button.setAttribute('aria-label',logged?'Abrir panel de gestión de '+(staffName||'SEFEL'):'Iniciar sesión en SEFEL');
+  button.title=logged?greeting+' · Ir a mi panel':'Acceso del personal';
+  button.classList.toggle('signed-in',logged);
+ }
  async function displayAuth(){
-  if(demo){$('demo-login').hidden=false;$('demo-roles').hidden=false;logged=logged===true;}
+  if(demo){$('demo-login').hidden=false;$('demo-roles').hidden=false;logged=logged===true;staffName=logged?(staffRole==='operador'?'Operador':'Administrador'):'';}
   else if(!sb) return;
   else{
    const {data:{user},error}=await sb.auth.getUser();
    if(!error&&user){
-    const {data:profile}=await sb.from('administrador').select('rol,activo').eq('id',user.id).maybeSingle();
+    const {data:profile}=await sb.from('administrador').select('nombre,rol,activo').eq('id',user.id).maybeSingle();
     logged=!!profile?.activo;staffRole=profile?.rol||'consulta';staffEmail=user.email||'';
-   }else logged=false;
+     staffName=logged?String(profile?.nombre||'').replace(/\s+/g,' ').trim():'';
+   }else {logged=false;staffName='';staffEmail='';}
   }
+  updateHeaderAccount();
   $('login-block').hidden=logged;$('admin-block').hidden=!logged;
   if(!logged)$('operator-password-panel').hidden=true;
   if(logged){$('admin-user-line').textContent=demo?'Modo demostración local · sin autenticar':`${staffEmail} · ${staffRole==='consulta'?'Consulta (solo lectura)':staffRole==='operador'?'Operador':'Administrador'}`;setRoleControls();await refreshDashboard();if(staffRole==='administrador')fetchStaff().catch(e=>{$('staff-feedback').textContent=formatError(e);});}
@@ -425,7 +439,8 @@
  }
  async function signOut(){
   if(!demo&&sb)await sb.auth.signOut();
-  logged=false;passwordFlow=null;selectedRequest=null;
+  logged=false;passwordFlow=null;staffName='';staffEmail='';selectedRequest=null;
+  updateHeaderAccount();
   $('operator-password-panel').hidden=true;
   $('operator-password-form').reset();
   $('operator-password-feedback').textContent='';
