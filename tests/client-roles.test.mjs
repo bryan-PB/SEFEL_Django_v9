@@ -124,9 +124,10 @@ test('Registro requiere dos contraseñas iguales, nombre válido y consentimient
  assert.match(html,/id="client-register-name"/);
  assert.match(html,/id="client-register-confirm"[^>]*type="password"/);
  assert.match(html,/id="client-register-consent"[^>]*type="checkbox" required/);
- assert.match(app,/if\(password.length<12\)/);
- assert.match(app,/if\(password!==confirmation\)/);
+ assert.match(app,/kind==='contrasena'\)error=value.length<12/);
+ assert.match(app,/kind==='confirmacion'\)error=!value/);
  assert.ok(app.includes("if(!$('client-register-consent').checked)"));
+ assert.match(app,/const issues=Object.fromEntries\(Object.keys\(clientRegisterFields\)/);
  assert.match(app,/sb\.auth\.signUp\(\{/);
  assert.match(app,/emailRedirectTo:location\.origin\+location\.pathname/);
 });

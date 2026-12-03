@@ -122,11 +122,11 @@
 <div id="client-register-block" class="card slim" hidden>
 <h2>Crear cuenta de cliente</h2>
 <p class="muted">Regístrate gratis para tener tu cuenta personal. No da acceso al panel de administración ni a las solicitudes de otros clientes.</p>
-<form id="client-register-form">
-<div class="field"><label for="client-register-name">Nombre y apellido *</label><input id="client-register-name" autocomplete="name" minlength="5" maxlength="120" required><span class="field-error" id="client-register-name-error" role="status"></span></div>
-<div class="field"><label for="client-register-email">Correo electrónico *</label><input id="client-register-email" type="email" autocomplete="email" maxlength="200" required><span class="field-error" id="client-register-email-error" role="status"></span></div>
-<div class="field"><label for="client-register-password">Contraseña (mínimo 12 caracteres) *</label><input id="client-register-password" type="password" autocomplete="new-password" minlength="12" required></div>
-<div class="field"><label for="client-register-confirm">Confirmar contraseña *</label><input id="client-register-confirm" type="password" autocomplete="new-password" minlength="12" required></div>
+<form id="client-register-form" novalidate>
+<div class="field"><label for="client-register-name">Nombre y apellido *</label><input id="client-register-name" type="text" autocomplete="name" minlength="5" maxlength="120" aria-describedby="client-register-name-error" required><span class="field-error" id="client-register-name-error" role="status"></span></div>
+<div class="field"><label for="client-register-email">Correo electrónico *</label><input id="client-register-email" type="email" autocomplete="email" maxlength="200" aria-describedby="client-register-email-error" required><span class="field-error" id="client-register-email-error" role="status"></span></div>
+<div class="field"><label for="client-register-password">Contraseña (mínimo 12 caracteres) *</label><input id="client-register-password" type="password" autocomplete="new-password" minlength="12" aria-describedby="client-register-password-error" required><span class="field-error" id="client-register-password-error" role="status" aria-live="polite"></span></div>
+<div class="field"><label for="client-register-confirm">Confirmar contraseña *</label><input id="client-register-confirm" type="password" autocomplete="new-password" minlength="12" aria-describedby="client-register-confirm-error" required><span class="field-error" id="client-register-confirm-error" role="status" aria-live="polite"></span></div>
 <label class="check-row"><input id="client-register-consent" type="checkbox" required><span>Acepto el tratamiento de mis datos para crear y gestionar mi cuenta en SEFEL.</span></label>
 <p id="client-register-feedback" class="field-error" role="status" aria-live="polite"></p>
 <div class="button-row"><button id="client-register-submit" class="btn btn-primary" type="submit">Crear cuenta</button><button id="client-register-back" class="btn btn-secondary" type="button">Ya tengo una cuenta</button></div>
