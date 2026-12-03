@@ -15,8 +15,23 @@ async function send(token:string,to:string,subject:string,body:string){const fro
  }const result=await r.json();return String(result.id||'confirmed').slice(0,100);}
 Deno.serve(async(req:Request)=>{
  if(req.method!=='POST')return json({error:'Método no permitido'},405);
+ // El frontend submit-request conserva la autorización por secreto interno.
+ // El programador pg_cron usa un token aleatorio guardado en Supabase Vault.
+ // Solo service_role puede invocar la RPC de verificación; jamás exponemos el token.
  const secret=Deno.env.get('MAIL_DISPATCH_SECRET');
- if(!secret||secret.length<32||req.headers.get('x-internal-secret')!==secret)return json({error:'No autorizado'},401);
+ const internalAuthorized=Boolean(secret&&secret.length>=32&&req.headers.get('x-internal-secret')===secret);
+ if(!internalAuthorized){
+  const scheduleToken=req.headers.get('x-scheduler-token')||'';
+  if(!/^[a-f0-9]{64}$/.test(scheduleToken))return json({error:'No autorizado'},401);
+  const url=Deno.env.get('SUPABASE_URL');
+  const key=Deno.env.get('SUPABASE_SECRET_KEY')||Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if(!url||!key)return json({error:'No autorizado'},401);
+  try{
+   const service=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
+   const {data,error}=await service.rpc('sefel_verify_mail_scheduler',{p_token:scheduleToken});
+   if(error||data!==true)return json({error:'No autorizado'},401);
+  }catch{return json({error:'No autorizado'},401);}
+ }
  const required=['GMAIL_CLIENT_ID','GMAIL_CLIENT_SECRET','GMAIL_REFRESH_TOKEN','GMAIL_FROM'];
  if(required.some(x=>!Deno.env.get(x)))return json({error:'Gmail aún no está configurado: correos en cola'},503);
  try{
