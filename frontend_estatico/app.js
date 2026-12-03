@@ -80,7 +80,7 @@
   all('[data-delete-service]').forEach(btn=>btn.addEventListener('click',async()=>{
    if(staffRole!=='administrador')return;
    const x=currentServices().find(x=>x.id===btn.dataset.deleteService);if(!x||!x.custom)return;
-   if(!confirmDestructiveAction('el servicio',x.nombre,x.nombre,'Se quitará del catálogo público; las cotizaciones anteriores conservarán el servicio asociado.'))return;
+   if(!confirmDestructiveAction('el servicio',x.nombre,x.nombre,'Se desactivará en el catálogo público; las cotizaciones anteriores conservarán el servicio asociado.','Desactivar'))return;
    if(demo){x.activo=false;persist();}
    else {const {error}=await sb.from('servicio').update({activo:false}).eq('id',x.id);if(error){$('service-feedback').textContent='No se pudo desactivar: '+error.message;return;}await fetchLiveServices();}
    cancelServiceEdit();refreshServiceCatalog();$('service-feedback').textContent='Servicio desactivado. Los registros históricos se conservan.';
@@ -495,11 +495,11 @@
  }
  // Primera confirmación: advertencia; segunda: escritura del identificador exacto.
  // Estas preguntas protegen de clics accidentales. Supabase RLS protege el permiso real.
- function confirmDestructiveAction(kind,label,expected,warning){
-  if(!window.confirm('¿Eliminar '+kind+' «'+label+'»?\n\n'+warning+'\n\nEsta operación no se puede deshacer.'))return false;
-  const typed=window.prompt('SEGUNDA CONFIRMACIÓN\n\nPara eliminar '+kind+' «'+label+'», escribe exactamente:\n'+expected+'\n\nPulsa Cancelar para conservarlo.');
+ function confirmDestructiveAction(kind,label,expected,warning,verb='Eliminar'){
+  if(!window.confirm('¿'+verb+' '+kind+' «'+label+'»?\n\n'+warning+'\n\nEsta acción requiere una segunda confirmación.'))return false;
+  const typed=window.prompt('SEGUNDA CONFIRMACIÓN\n\nPara confirmar la acción sobre '+kind+' «'+label+'», escribe exactamente:\n'+expected+'\n\nPulsa Cancelar para conservarlo.');
   if(typed===null)return false;
-  if(typed!==expected){message('No coincide la segunda confirmación. No se eliminó nada.');return false;}
+  if(typed!==expected){message('No coincide la segunda confirmación. No se realizó ninguna acción.');return false;}
   return true;
  }
  async function deleteRequest(id){
@@ -695,7 +695,7 @@
   all('[data-toggle-user]').forEach(button=>button.addEventListener('click',async()=>{
    const u=staffRecords.find(x=>x.id===button.dataset.toggleUser);
    if(!u||u.rol!=='operador')return;
-    if(u.activo){if(!confirmDestructiveAction('el acceso del operador',u.nombre,u.correo,'Se desactivará su acceso a la intranet hasta que lo habilites nuevamente.'))return;}
+    if(u.activo){if(!confirmDestructiveAction('el acceso del operador',u.nombre,u.correo,'Se desactivará su acceso a la intranet hasta que lo habilites nuevamente.','Desactivar'))return;}
     else if(!window.confirm('¿Activar a '+u.nombre+'?'))return;
    button.disabled=true;
    try{
