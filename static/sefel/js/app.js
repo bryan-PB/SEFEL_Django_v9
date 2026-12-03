@@ -80,7 +80,7 @@
   all('[data-delete-service]').forEach(btn=>btn.addEventListener('click',async()=>{
    if(staffRole!=='administrador')return;
    const x=currentServices().find(x=>x.id===btn.dataset.deleteService);if(!x||!x.custom)return;
-   if(!window.confirm('¿Desactivar este servicio? Las cotizaciones anteriores conservarán el servicio asociado.'))return;
+   if(!confirmDestructiveAction('el servicio',x.nombre,x.nombre,'Se desactivará en el catálogo público; las cotizaciones anteriores conservarán el servicio asociado.','Desactivar'))return;
    if(demo){x.activo=false;persist();}
    else {const {error}=await sb.from('servicio').update({activo:false}).eq('id',x.id);if(error){$('service-feedback').textContent='No se pudo desactivar: '+error.message;return;}await fetchLiveServices();}
    cancelServiceEdit();refreshServiceCatalog();$('service-feedback').textContent='Servicio desactivado. Los registros históricos se conservan.';
@@ -437,7 +437,7 @@
  }
  async function viewRequest(id){
   const r=requests.find(x=>x.id===id);if(!r)return;selectedRequest=id;
-  const canWrite=['administrador','operador'].includes(staffRole),canDates=staffRole==='administrador';const canDeleteTest=canDates&&!demo&&id==='29a91750-1dcc-4e34-acb5-6ed73dd14f81'&&(r.descripcion||'').startsWith('[PRUEBA SEFEL]');let attachments=[],history=[];
+  const canWrite=['administrador','operador'].includes(staffRole),canDates=staffRole==='administrador';const canDeleteRequest=canDates;let attachments=[],history=[];
   if(demo){attachments=r.archivos||[];history=r.historial||[];}
   else{
    const [a,h]=await Promise.all([
@@ -454,12 +454,12 @@
    <div class="request-details-grid"><p><strong>Cliente</strong>${escapeHtml(r.cliente?.nombre||'—')}</p><p><strong>Correo</strong>${escapeHtml(r.cliente?.correo||'—')}</p><p><strong>Teléfono</strong>${escapeHtml(r.cliente?.telefono||'—')}</p><p><strong>Empresa</strong>${escapeHtml(r.cliente?.empresa?.razon_social||'Particular')} ${escapeHtml(r.cliente?.empresa?.rut_empresa||'')}</p><p><strong>Servicio</strong>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||'—')}</p><p><strong>Comuna</strong>${escapeHtml(r.comuna)}</p><p><strong>Prioridad</strong>${escapeHtml(priorityLabels[r.prioridad]||(r.urgente?'Urgente':'Normal'))}</p><p><strong>Estado actual</strong>${stateLabels[r.estado]}</p><p><strong>Orden de compra</strong>${escapeHtml(r.orden_compra||'—')}</p><p><strong>Centro de costo</strong>${escapeHtml(r.centro_costo||'—')}</p></div>
    <div class="detail-section"><h4>Descripción</h4><p>${escapeHtml(r.descripcion)}</p></div>
    <div class="detail-section"><h4>Adjuntos (${attachments.length})</h4>${attachments.map(a=>`<div class="folder-document"><span>📎 ${escapeHtml(a.nombre_original)}</span>${a.url&&safeUrl(a.url)!=='#'?`<a href="${escapeHtml(safeUrl(a.url))}" target="_blank" rel="noopener noreferrer">Abrir (5 min)</a>`:'<span class="muted">'+(demo?'Archivo de demostración':'No disponible')+'</span>'}</div>`).join('')||'<p class="muted">Sin adjuntos.</p>'}</div>
-   <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha emisión de cotización</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||'')}" ${canDates?'':'disabled'}></div><div class="field"><label for="detail-expiry">Válida hasta</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" ${canDates?'':'disabled'}></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteTest?'<button id="detail-delete-test" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar prueba</button>':''}</div>
+   <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha emisión de cotización</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||'')}" ${canDates?'':'disabled'}></div><div class="field"><label for="detail-expiry">Válida hasta</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" ${canDates?'':'disabled'}></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteRequest?'<button id="detail-delete-request" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar solicitud</button>':''}</div>
    <div class="detail-section"><h4>Historial de estados</h4>${history.map(h=>`<p>${fdate(h.cambiado_en)} · ${escapeHtml(stateLabels[h.estado_anterior]||h.estado_anterior)} → <strong>${escapeHtml(stateLabels[h.estado_nuevo]||h.estado_nuevo)}</strong></p>`).join('')||'<p class="muted">Todavía no hay cambios.</p>'}</div>`;
   $('request-detail').innerHTML=html;$('request-detail').hidden=false;
   $('detail-close').addEventListener('click',()=>{$('request-detail').hidden=true;selectedRequest=null;});
   if(canWrite)$('detail-save').addEventListener('click',()=>saveRequestChanges(id).catch(e=>message(formatError(e))));
-  if(canDeleteTest)$('detail-delete-test').addEventListener('click',()=>deleteTestRequest(id).catch(e=>message(formatError(e))));
+  if(canDeleteRequest)$('detail-delete-request').addEventListener('click',()=>deleteRequest(id).catch(e=>message(formatError(e))));
   $('request-detail').scrollIntoView({behavior:'smooth',block:'start'});
  }
  async function saveRequestChanges(id){
@@ -493,19 +493,41 @@
    message(demo?'Cambio guardado en la demostración local.':'Estado guardado en Supabase y registrado en el historial.','success');
   }finally{btn.disabled=false;}
  }
- async function deleteTestRequest(id){
-  // Esta acción solamente funciona para el folio SEF-000002, creado para QA.
-  const qaId='29a91750-1dcc-4e34-acb5-6ed73dd14f81';
+ // Primera confirmación: advertencia; segunda: escritura del identificador exacto.
+ // Estas preguntas protegen de clics accidentales. Supabase RLS protege el permiso real.
+ function confirmDestructiveAction(kind,label,expected,warning,verb='Eliminar'){
+  if(!window.confirm('¿'+verb+' '+kind+' «'+label+'»?\n\n'+warning+'\n\nEsta acción requiere una segunda confirmación.'))return false;
+  const typed=window.prompt('SEGUNDA CONFIRMACIÓN\n\nPara confirmar la acción sobre '+kind+' «'+label+'», escribe exactamente:\n'+expected+'\n\nPulsa Cancelar para conservarlo.');
+  if(typed===null)return false;
+  if(typed!==expected){message('No coincide la segunda confirmación. No se realizó ninguna acción.');return false;}
+  return true;
+ }
+ async function deleteRequest(id){
   const r=requests.find(x=>x.id===id);
-  if(demo||staffRole!=='administrador'||id!==qaId||!r||!(r.descripcion||'').startsWith('[PRUEBA SEFEL]'))throw new Error('Solo se permite eliminar la cotización de prueba autorizada.');
-  if(!window.confirm('¿Eliminar definitivamente '+folio(r.folio)+'? Esta cotización de PRUEBA desaparecerá del panel y la operación no se puede deshacer.'))return;
-  const btn=$('detail-delete-test');if(btn)btn.disabled=true;
+  if(!logged||staffRole!=='administrador'||!r)throw Error('Solo el administrador puede eliminar solicitudes.');
+  const code=folio(r.folio);
+  if(!confirmDestructiveAction('la solicitud',code,code,'Se eliminarán sus adjuntos, historial y registros de notificaciones vinculados.'))return;
+  const btn=$('detail-delete-request');if(btn)btn.disabled=true;
   try{
-   const {data:deleted,error}=await sb.from('solicitud').delete().eq('id',qaId).select('id,folio');
-   if(error)throw error;
-   if(!deleted?.length)throw new Error('Supabase no autorizó la eliminación. Verifica tu sesión y las políticas RLS.');
+   let warning='';
+   if(demo){data.requests=data.requests.filter(x=>x.id!==id);persist();}
+   else{
+    const {data:files,error:readError}=await sb.from('archivo_solicitud').select('ruta_storage').eq('solicitud_id',id);
+    if(readError)throw readError;
+    const {data:deleted,error}=await sb.from('solicitud').delete().eq('id',id).eq('folio',r.folio).select('id,folio');
+    if(error)throw error;
+    if(!deleted?.length)throw Error('Supabase no autorizó la eliminación. Comprueba tu sesión y el rol administrador.');
+    const paths=[...new Set((files||[]).map(x=>x.ruta_storage).filter(Boolean))];
+    if(paths.length){
+     try{
+      const {error:storageError}=await sb.storage.from('adjuntos').remove(paths);
+      if(storageError)throw storageError;
+     }catch{warning=' La solicitud fue eliminada, pero algunos archivos de Storage requieren limpieza administrativa.';}
+    }
+   }
    selectedRequest=null;$('request-detail').hidden=true;
-   await refreshDashboard();message('Cotización de prueba '+folio(r.folio)+' eliminada de Supabase.','success');
+   await refreshDashboard();
+   message(code+' eliminada de '+(demo?'la demostración local':'Supabase')+'.'+warning,warning?'error':'success');
   }finally{if(btn)btn.disabled=false;}
  }
  function renderClientChoices(){
@@ -521,7 +543,7 @@
  async function deleteProject(id){
   if(staffRole!=='administrador')return;
   const p=projects.find(p=>p.id===id);if(!p)return;
-  if(!window.confirm(`¿Eliminar el proyecto “${p.nombre}”? Se perderán sus fotos, documentos y códigos de acceso.`))return;
+  if(!confirmDestructiveAction('el proyecto',p.nombre,p.nombre,'Se perderán fotografías, documentos y códigos de acceso de este proyecto.'))return;
   if(demo){
    data.projects=data.projects.filter(x=>x.id!==id);
    data.assets=data.assets.filter(x=>x.proyecto_id!==id);
@@ -672,7 +694,9 @@
   }).join('')||'<p class="muted">Sin usuarios.</p>';
   all('[data-toggle-user]').forEach(button=>button.addEventListener('click',async()=>{
    const u=staffRecords.find(x=>x.id===button.dataset.toggleUser);
-   if(!u||u.rol!=='operador'||!window.confirm((u.activo?'¿Desactivar':'¿Activar')+' a '+u.nombre+'?'))return;
+   if(!u||u.rol!=='operador')return;
+    if(u.activo){if(!confirmDestructiveAction('el acceso del operador',u.nombre,u.correo,'Se desactivará su acceso a la intranet hasta que lo habilites nuevamente.','Desactivar'))return;}
+    else if(!window.confirm('¿Activar a '+u.nombre+'?'))return;
    button.disabled=true;
    try{
     await invokeFunction('staff-management',{action:'set_active',id:u.id,activo:!u.activo});
@@ -770,7 +794,7 @@
   $('req-region').addEventListener('change',populateComunas);
   $('project-region').addEventListener('change',populateProjectComunas);
   $('service-cancel-edit').addEventListener('click',()=>{cancelServiceEdit();$('service-feedback').textContent='Edición cancelada.';});
-  $('reset-demo-data').addEventListener('click',()=>{if(!demo||staffRole!=='administrador')return;if(!confirm('¿Borrar SOLO los registros de esta demostración local? Se perderán solicitudes, proyectos nuevos y servicios agregados. Supabase no se modificará.'))return;localStorage.removeItem(dbVersion);location.reload();});
+  $('reset-demo-data').addEventListener('click',()=>{if(!demo||staffRole!=='administrador')return;if(!confirmDestructiveAction('los datos de demostración','local','BORRAR DEMO','Se perderán las solicitudes, proyectos y servicios de la demostración LOCAL. Supabase no se modificará.'))return;localStorage.removeItem(dbVersion);location.reload();});
   $('service-add-form').addEventListener('submit',addService);
   $('copy-folio').addEventListener('click',()=>navigator.clipboard?.writeText($('confirmation-folio').textContent).catch(()=>{}));
   $('request-form').addEventListener('reset',()=>setTimeout(()=>{formErrors({});$('file-list').innerHTML='';$('corporate-fields').hidden=true;populateComunas();},0));
@@ -778,7 +802,7 @@
   $('login-form').addEventListener('submit',signIn);
   $('login-recovery').addEventListener('click',()=>requestPasswordRecovery());
   $('demo-login').addEventListener('click',()=>{logged=true;staffRole=$('demo-role-select').value;displayAuth().catch(e=>message(formatError(e)));});
-  $('logout').addEventListener('click',()=>signOut().catch(e=>message(formatError(e))));
+  $('logout').addEventListener('click',()=>{if(!window.confirm('¿Seguro que deseas cerrar sesión en SEFEL?'))return;signOut().catch(e=>message(formatError(e)));});
   $('staff-invite-form').addEventListener('submit',inviteStaff);
   for(const [id,field] of [['staff-name','nombre'],['staff-email','correo']]){
    $(id).addEventListener('blur',()=>validateStaffField(field));
