@@ -20,3 +20,11 @@ class PruebaIntranetDjango(TestCase):
         self.assertEqual(respuesta.status_code,200)
         self.assertContains(respuesta,'data-tab="usuarios"')
         self.assertContains(respuesta,'id="operator-password-panel"')
+
+
+class RecuperacionDeAcceso(TestCase):
+    def test_intranet_ofrece_restablecimiento_seguro(self):
+        respuesta=self.client.get("/intranet/")
+        self.assertEqual(respuesta.status_code,200)
+        self.assertContains(respuesta,'id="login-recovery"')
+        self.assertContains(respuesta,'id="operator-password-form"')
