@@ -26,7 +26,7 @@
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
- let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
+ let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
  function currentServices(){return demo?data.services:liveServices;}
@@ -356,6 +356,57 @@
   try{const result=demo?await getDemoFolder(code):await invokeFunction('project-access',{codigo:code});if(result.error)throw new Error(result.error);renderFolder(result);}
   catch(e){$('folder-error').textContent=formatError(e);}
  }
+ // El rol cliente depende de una fila propia protegida por RLS, NO de metadata.
+ async function loadClientProfile(user){
+  const lookup=await sb.from('cuenta_cliente').select('nombre').eq('user_id',user.id).maybeSingle();
+  if(lookup.error)throw lookup.error;
+  if(lookup.data)return lookup.data;
+  const name=V.t(user.user_metadata?.nombre_cliente||'');
+  if(user.email_confirmed_at&&user.user_metadata?.registro_cliente===true&&!V.name(name)){
+   const inserted=await sb.from('cuenta_cliente').insert({user_id:user.id,nombre:name}).select('nombre').single();
+   if(!inserted.error)return inserted.data;
+   if(inserted.error.code==='23505'){
+    const retry=await sb.from('cuenta_cliente').select('nombre').eq('user_id',user.id).maybeSingle();
+    if(retry.error)throw retry.error;
+    return retry.data;
+   }
+   throw inserted.error;
+  }
+  return null;
+ }
+ function showClientRegistration(open){
+  signupOpen=Boolean(open&&!demo&&!logged);
+  $('login-block').hidden=signupOpen||logged;
+  $('client-register-block').hidden=!signupOpen;
+  if(signupOpen){$('client-register-feedback').textContent='';$('client-register-name').focus();}
+ }
+ async function registerClient(event){
+  event.preventDefault();
+  if(demo||!sb)return;
+  const feedback=$('client-register-feedback'),name=V.t($('client-register-name').value),
+   email=V.t($('client-register-email').value).toLowerCase(),
+   password=$('client-register-password').value,confirmation=$('client-register-confirm').value;
+  const nameError=V.name(name),emailError=V.email(email);
+  $('client-register-name-error').textContent=nameError||'';
+  $('client-register-email-error').textContent=emailError||'';
+  if(nameError||emailError){feedback.textContent='Corrige los campos indicados.';return;}
+  if(password.length<12){feedback.textContent='La contraseña debe contener al menos 12 caracteres.';return;}
+  if(password!==confirmation){feedback.textContent='Las contraseñas no coinciden.';return;}
+  if(!$('client-register-consent').checked){feedback.textContent='Debes aceptar el tratamiento de datos para crear la cuenta.';return;}
+  const button=$('client-register-submit');button.disabled=true;feedback.textContent='';
+  try{
+   const {data:result,error}=await sb.auth.signUp({
+    email,password,options:{emailRedirectTo:location.origin+location.pathname,
+     data:{nombre_cliente:name,registro_cliente:true}}
+   });
+   if(error)throw error;
+   signupOpen=false;$('client-register-form').reset();
+   $('client-register-block').hidden=true;$('login-block').hidden=false;
+   $('login-registration-feedback').textContent='Si la cuenta requiere confirmación, revisa tu correo y abre el enlace de SEFEL. Después podrás entrar con tu contraseña.';
+   if(result?.session)await displayAuth();
+  }catch(error){feedback.textContent='No fue posible completar el registro. '+formatError(error);}
+  finally{button.disabled=false;}
+ }
  function initSupabase(){
   const ok=typeof window.supabase?.createClient==='function'&&cfg.supabaseUrl&&cfg.publishableKey;
   if(!ok){message('Para usar el modo live configura la URL y la clave pública de Supabase, y sirve el sitio con conexión a Internet.','error');return false;}
@@ -367,7 +418,7 @@
   }
   // Capturamos el enlace antes de que Supabase limpie los tokens de la URL.
   const authParams=new URLSearchParams(location.hash.slice(1));
-  const fromEmailLink=authParams.has('access_token')||authParams.has('refresh_token')||['invite','recovery'].includes(authParams.get('type'));
+  const fromEmailLink=authParams.has('access_token')||authParams.has('refresh_token')||['invite','recovery','signup','email'].includes(authParams.get('type'));
   // Solo los enlaces especiales permiten mostrar el formulario de activación.
   const linkType=authParams.get('type');
   if(['invite','recovery'].includes(linkType))passwordFlow=linkType;
@@ -387,29 +438,54 @@
  // El nombre se obtiene del perfil autorizado de Supabase, nunca del correo ni de datos del formulario.
  function updateHeaderAccount(){
   const button=$('header-account');
-  const greeting=logged?('Hola, '+(staffName||'Personal SEFEL')):'Iniciar sesión';
-  const shortGreeting=logged?('Hola, '+((staffName||'Personal').split(/\s+/)[0])):'Iniciar sesión';
+  const greeting=logged?('Hola, '+(staffName||'Usuario SEFEL')):'Iniciar sesión';
+  const shortGreeting=logged?('Hola, '+((staffName||'Usuario').split(/\s+/)[0])):'Iniciar sesión';
   $('header-account-label').textContent=greeting;
   $('header-account-mobile').textContent=shortGreeting;
-  button.setAttribute('aria-label',logged?'Abrir panel de gestión de '+(staffName||'SEFEL'):'Iniciar sesión en SEFEL');
+  button.setAttribute('aria-label',logged?(staffRole==='cliente'?'Abrir mi cuenta de cliente en SEFEL':'Abrir panel de gestión de '+(staffName||'SEFEL')):'Iniciar sesión en SEFEL');
   button.title=logged?greeting+' · Ir a mi panel':'Acceso del personal';
   button.classList.toggle('signed-in',logged);
  }
  async function displayAuth(){
-  if(demo){$('demo-login').hidden=false;$('demo-roles').hidden=false;logged=logged===true;staffName=logged?(staffRole==='operador'?'Operador':'Administrador'):'';}
-  else if(!sb) return;
+  if(demo){
+   $('demo-login').hidden=false;$('demo-roles').hidden=false;
+   logged=logged===true;staffName=logged?(staffRole==='operador'?'Operador':'Administrador'):'';
+  }else if(!sb)return;
   else{
    const {data:{user},error}=await sb.auth.getUser();
    if(!error&&user){
-    const {data:profile}=await sb.from('administrador').select('nombre,rol,activo').eq('id',user.id).maybeSingle();
-    logged=!!profile?.activo;staffRole=profile?.rol||'consulta';staffEmail=user.email||'';
-     staffName=logged?String(profile?.nombre||'').replace(/\s+/g,' ').trim():'';
-   }else {logged=false;staffName='';staffEmail='';}
+    const {data:profile,error:staffError}=await sb.from('administrador').select('nombre,rol,activo').eq('id',user.id).maybeSingle();
+    if(staffError)throw staffError;
+    staffEmail=user.email||'';
+    if(profile){
+     // El personal inactivo no puede registrarse como cliente para evadir restricciones.
+     logged=!!profile.activo;staffRole=profile.rol||'consulta';
+     staffName=logged?String(profile.nombre||'').replace(/\s+/g,' ').trim():'';
+    }else{
+     const customer=await loadClientProfile(user);
+     logged=!!customer;staffRole=customer?'cliente':'consulta';
+     staffName=customer?String(customer.nombre||'').replace(/\s+/g,' ').trim():'';
+    }
+   }else{logged=false;staffRole='consulta';staffName='';staffEmail='';}
   }
   updateHeaderAccount();
-  $('login-block').hidden=logged;$('admin-block').hidden=!logged;
+  const isClient=logged&&staffRole==='cliente',isStaff=logged&&!isClient;
+  $('login-block').hidden=logged||signupOpen;
+  $('client-register-block').hidden=logged||!signupOpen;
+  $('client-block').hidden=!isClient;
+  $('admin-block').hidden=!isStaff;
   if(!logged)$('operator-password-panel').hidden=true;
-  if(logged){$('admin-user-line').textContent=demo?'Modo demostración local · sin autenticar':`${staffEmail} · ${staffRole==='consulta'?'Consulta (solo lectura)':staffRole==='operador'?'Operador':'Administrador'}`;setRoleControls();await refreshDashboard();if(staffRole==='administrador')fetchStaff().catch(e=>{$('staff-feedback').textContent=formatError(e);});}
+  if(isClient){
+   $('client-user-line').textContent=staffName+' · '+staffEmail+' · Cliente';
+   // No consultar solicitudes ni administrar el contenido desde cuentas cliente.
+   setRoleControls();
+  }else if(isStaff){
+   $('admin-user-line').textContent=demo?'Modo demostración local · sin autenticar':
+    `${staffEmail} · ${staffRole==='consulta'?'Consulta (solo lectura)':staffRole==='operador'?'Operador':'Administrador'}`;
+   setRoleControls();
+   await refreshDashboard();
+   if(staffRole==='administrador')fetchStaff().catch(e=>{$('staff-feedback').textContent=formatError(e);});
+  }
  }
  async function signIn(event){
   event.preventDefault();$('login-error').textContent='';
