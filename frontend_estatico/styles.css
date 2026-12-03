@@ -275,3 +275,52 @@ nav .nav-cta{font-size:.81rem;padding-left:12px;padding-right:12px}
  .account-actions{justify-content:flex-start}
  .account-actions .btn{min-height:42px}
 }
+
+/* Acceso personal separado de la navegación pública, alineado al extremo derecho. */
+.header-wrap{max-width:1250px;gap:16px}
+.header-account{
+ display:inline-flex;align-items:center;justify-content:center;gap:9px;
+ flex:0 1 auto;max-width:265px;min-height:42px;margin-left:clamp(8px,1.7vw,22px);
+ padding:9px 13px;border:1.5px solid #d8dce0;border-radius:11px;
+ background:#f8f9fa;color:#303940;font-weight:750;font-size:.83rem;
+ transition:background-color .15s,color .15s,border-color .15s;
+}
+.header-account svg{width:19px;height:19px;flex:none}
+.header-account-label,.header-account-mobile{
+ display:inline-block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.header-account-mobile{display:none}
+.header-account:hover,.header-account.active{background:#fff0f0;border-color:#d75151;color:#ab2020}
+.header-account.signed-in{background:#fff6f5;border-color:#ecc2c2;color:#a51c1c}
+.header-account.signed-in:hover,.header-account.signed-in.active{background:#fce9e9;border-color:#d75151}
+.header-account:focus-visible{outline:3px solid #c62828;outline-offset:3px}
+:root[data-theme="dark"] .header-account{
+ background:#28313a;border-color:#4e5b69;color:#ecf0f3
+}
+:root[data-theme="dark"] .header-account:hover,
+:root[data-theme="dark"] .header-account.active{
+ background:#3c282d;border-color:#e18484;color:#ffb1b1
+}
+:root[data-theme="dark"] .header-account.signed-in{
+ background:#39262a;border-color:#885156;color:#ffc0c0
+}
+@media(max-width:1140px){
+ .header-wrap{gap:12px}
+ .header-account{order:2;margin-left:auto}
+ .mobile-menu{order:3}
+}
+@media(max-width:720px){
+ .header-account{max-width:min(38vw,190px);padding:8px 10px;gap:7px}
+ .header-account-label{display:none}
+ .header-account-mobile{display:inline-block}
+ .header-account svg{height:18px;width:18px}
+}
+@media(max-width:420px){
+ .header-wrap{gap:7px;padding-left:14px;padding-right:14px}
+ .brand-logo{width:92px}
+ .header-account{max-width:35vw;padding:7px 8px;gap:5px;font-size:.74rem}
+ .mobile-menu{font-size:.8rem;padding:7px 9px}
+}
+@media(prefers-reduced-motion:reduce){
+ .header-account{transition:none}
+}
