@@ -3,7 +3,7 @@ on:
   push:
     paths: ['**/*.py', 'requirements.txt', '.github/workflows/django-ci.yml', 'contacto/**', 'cotizaciones/**', 'proyectos/**', 'servicios/**', 'supabase/functions/**', 'tests/turnstile.test.mjs', 'tests/roles.test.mjs', 'frontend_estatico/**', 'scripts/build_public.sh']
   pull_request:
-    paths: ['**/*.py', 'requirements.txt', '.github/workflows/django-ci.yml', 'contacto/**', 'cotizaciones/**', 'proyectos/**', 'servicios/**', 'frontend_estatico/**', 'static/sefel/js/app.js', 'tests/auth-session.test.mjs', 'tests/operator-permissions.test.mjs', 'tests/github-pages.test.mjs', 'tests/mail-scheduler.test.mjs', 'tests/mail-email-template.test.mjs', 'supabase/functions/**', 'supabase/migrations/**']
+    paths: ['**/*.py', 'requirements.txt', '.github/workflows/django-ci.yml', 'contacto/**', 'cotizaciones/**', 'proyectos/**', 'servicios/**', 'frontend_estatico/**', 'static/sefel/js/app.js', 'tests/auth-session.test.mjs', 'tests/operator-permissions.test.mjs', 'tests/github-pages.test.mjs', 'tests/mail-scheduler.test.mjs', 'tests/mail-email-template.test.mjs', 'tests/destructive-confirmations.test.mjs', 'supabase/functions/**', 'supabase/migrations/**']
 jobs:
   tests:
     runs-on: ubuntu-latest
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --experimental-strip-types --test tests/turnstile.test.mjs tests/roles.test.mjs tests/auth-session.test.mjs tests/operator-permissions.test.mjs tests/github-pages.test.mjs tests/mail-scheduler.test.mjs tests/mail-email-template.test.mjs
+      - run: node --experimental-strip-types --test tests/turnstile.test.mjs tests/roles.test.mjs tests/auth-session.test.mjs tests/operator-permissions.test.mjs tests/github-pages.test.mjs tests/mail-scheduler.test.mjs tests/mail-email-template.test.mjs tests/destructive-confirmations.test.mjs
       - run: node --check frontend_estatico/app.js
       - run: bash scripts/build_public.sh
       - run: test -s _public_dist/turnstile-config.js
