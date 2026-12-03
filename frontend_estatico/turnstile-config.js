@@ -1,3 +1,4 @@
-// Netlify reemplaza esta clave pública durante la publicación.
-// Para GitHub Pages se puede establecer manualmente la clave pública del sitio.
-window.SEFEL_CONFIG.turnstileSiteKey = window.SEFEL_CONFIG.turnstileSiteKey || "";
+// Clave pública Cloudflare Turnstile de SEFEL, reutilizada desde Netlify.
+// El secreto de Turnstile permanece únicamente en Supabase (nunca en GitHub).
+// Es obligatorio autorizar bryan-pb.github.io en el widget Turnstile.
+window.SEFEL_CONFIG.turnstileSiteKey = window.SEFEL_CONFIG.turnstileSiteKey || "0x4AAAAAAGaaD_Tgq2LvsQQc";

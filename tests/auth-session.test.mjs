@@ -78,6 +78,6 @@ test('No modifica las rutas ni los enlaces válidos',()=>{
 });
 
 test('El correo de recuperación vuelve a la raíz, sin fragmentos duplicados',()=>{
- assert.ok(frontend.includes("resetPasswordForEmail(email,{redirectTo:'https://sefel-django-v9.netlify.app/'})"));
+ assert.ok(frontend.includes("resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname})"));
  assert.ok(!frontend.includes("resetPasswordForEmail(email,{redirectTo:'https://sefel-django-v9.netlify.app/#admin'})"));
 });

@@ -85,9 +85,10 @@ export async function keyedHash(secret,value) {
 export function json(data,status=200,headers={}) {
  return new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store',...headers}});
 }
+const PAGES_ORIGIN='https://bryan-pb.github.io';
 export function getCors(req) {
  const origin=req.headers.get('origin')||'';
- const allowed=(Deno.env.get('ALLOWED_ORIGINS')||'').split(',').map(s=>s.trim()).filter(Boolean);
+ const allowed=[...(Deno.env.get('ALLOWED_ORIGINS')||'').split(',').map(s=>s.trim()).filter(Boolean), PAGES_ORIGIN];
  return {
   'access-control-allow-origin':allowed.includes(origin)?origin:(allowed.includes('*')?'*':'null'),
   'access-control-allow-methods':'POST, OPTIONS',
@@ -97,7 +98,7 @@ export function getCors(req) {
 }
 export function isAllowedOrigin(req) {
  const o=req.headers.get('origin');
- const allow=(Deno.env.get('ALLOWED_ORIGINS')||'').split(',').map(s=>s.trim());
+ const allow=[...(Deno.env.get('ALLOWED_ORIGINS')||'').split(',').map(s=>s.trim()), PAGES_ORIGIN];
  return !o||allow.includes(o)||allow.includes('*');
 }
 export function getAdminClient(createClient) {
