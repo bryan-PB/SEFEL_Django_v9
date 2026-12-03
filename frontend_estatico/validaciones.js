@@ -16,7 +16,7 @@
   // No pretende determinar si un nombre es real; evita patrones obviamente erróneos.
   const clientName = raw => {
     const s=t(raw);
-    if(/([\\p{L}])\\1{3,}/iu.test(s))return 'Evita repetir una misma letra cuatro veces seguidas en tu nombre.';
+    if(/([\p{L}])\1{3,}/iu.test(s))return 'Evita repetir una misma letra cuatro veces seguidas en tu nombre.';
     const basic=name(s);
     if(basic)return basic;
     if(lowQuality(s))return 'Escribe tu nombre y apellido reales, sin secuencias de prueba.';
