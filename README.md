@@ -1,4 +1,31 @@
-# SEFEL Ingeniería & Construcción — versión 9 (Django + Supabase)
+# SEFEL Ingeniería & Construcción — plataforma web e intranet
+
+> **Documentación actualizada al 3 de diciembre de 2026.** Este repositorio comenzó como la adaptación académica v9 con Django, pero la interfaz publicada y las funciones de Supabase evolucionaron posteriormente. El historial completo distingue cada commit de los cambios desplegados y conserva intacta la documentación original.
+
+## Estado actual del proyecto
+
+- **Página pública e intranet:** [SEFEL en GitHub Pages](https://bryan-pb.github.io/SEFEL_Django_v9/), publicada a partir de `frontend_estatico/`. GitHub Pages no ejecuta el servidor Python/Django.
+- **Datos y autenticación:** Supabase PostgreSQL, Auth, Storage y Edge Functions. Se conservan los perfiles de **administrador** y **operador** con permisos diferentes.
+- **Funciones:** solicitudes de cotización con validaciones y Turnstile; gestión de solicitudes y estados; portafolio y carpeta virtual de proyectos; servicios, usuarios y avisos por correo.
+- **Acceso del personal:** botón «Iniciar sesión» separado del menú, saludo con nombre tras autenticarse, recuperación de contraseña y cambio voluntario de clave.
+- **Interfaz:** modo claro/oscuro y confirmaciones corporativas; fechas de emisión automáticas e inmutables, con vencimiento editable según permisos.
+- **Correo:** confirmaciones y alertas de solicitudes con plantillas corporativas, envío programado mediante Supabase. **Los correos de recuperación de Supabase Auth son plantillas distintas** y se gestionan en el panel de Auth.
+- **Django:** conservado como implementación y conjunto de pruebas locales/servidor, sin sustituir el frontend estático publicado ni crear otra base de solicitudes.
+
+### Historia de las actualizaciones y documentación
+
+- **[Historial completo de los 25 commits](docs/HISTORIAL_ACTUALIZACIONES.md):** cronología, mejoras, seguridad, enlaces a commits y Pull Requests.
+- [Publicación de GitHub Pages](docs/GITHUB_PAGES_SEFEL.md).
+- [Operación y reintentos de correos](docs/AUTOMATIZACION_CORREOS_SEFEL.md).
+- [Seguridad y privilegios de operadores](security/SEFEL_OPERATOR_SECURITY.md).
+- [Cambios de validaciones de SEFEL 10.1](CAMBIOS_10_1.md).
+- [Trazabilidad académica Django](TRAZABILIDAD_CLASES.md).
+
+**Para futuras modificaciones:** usar la [plantilla de Pull Request](.github/pull_request_template.md) y registrar en el historial el commit integrado. Nunca guardar claves privadas ni contraseñas en GitHub.
+
+---
+
+## Antecedentes de la adaptación inicial v9
 
 Esta es una **adaptación real de SEFEL v8** a la estructura Django trabajada en los tres proyectos entregados en clases. Conservo la web con su logo, colores corporativos, sección Sobre nosotros, cotizaciones, panel administrativo y carpeta virtual, y agrego un proyecto Django que puede servir la web, validar cotizaciones, administrar contenido informativo y ofrecer una API con Django REST Framework. **No se ha creado una segunda base de clientes/cotizaciones**.
 
