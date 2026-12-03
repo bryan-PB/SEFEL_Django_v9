@@ -76,3 +76,8 @@ test('No modifica las rutas ni los enlaces válidos',()=>{
  assert.equal(recovery.context.location.hash,'#access_token=test-token&type=recovery');
  assert.deepEqual(recovery.calls,[]);
 });
+
+test('El correo de recuperación vuelve a la raíz, sin fragmentos duplicados',()=>{
+ assert.match(frontend,/resetPasswordForEmail\\(email,\\{redirectTo:'https:\\/\\/sefel-django-v9\\.netlify\\.app\\/'\\}\\)/);
+ assert.doesNotMatch(frontend,/resetPasswordForEmail\\([^\\n]*#admin/);
+});
