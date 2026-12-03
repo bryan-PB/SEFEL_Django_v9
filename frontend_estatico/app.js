@@ -863,6 +863,51 @@
   s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onSefelTurnstile&render=explicit';
   document.head.appendChild(s);
  }
+ // Apariencia personal: sin modificar cuenta, solicitudes ni datos en Supabase.
+ function setSefelTheme(requested,save=false){
+  const theme=requested==='dark'?'dark':'light';
+  document.documentElement.setAttribute('data-theme',theme);
+  const meta=document.querySelector('meta[name="theme-color"]');
+  if(meta)meta.setAttribute('content',theme==='dark'?'#14181d':'#ffffff');
+  all('[data-theme-choice]').forEach(button=>{
+   const pressed=button.dataset.themeChoice===theme;
+   button.setAttribute('aria-pressed',String(pressed));
+   button.setAttribute('title',pressed?'Modo '+(theme==='dark'?'oscuro':'claro')+' activado':'Activar modo '+(button.dataset.themeChoice==='dark'?'oscuro':'claro'));
+  });
+  if(save){
+   try{localStorage.setItem('sefel-color-theme',theme);}
+   catch(_){/* El modo elegido funciona aunque localStorage esté bloqueado. */}
+  }
+ }
+ function initThemePicker(){
+  const navigation=$('navigation');
+  const cta=navigation?.querySelector('.nav-cta');
+  if(!cta)return;
+  if(!navigation.querySelector('.theme-switch')){
+   const switcher=document.createElement('div');
+   switcher.className='theme-switch';
+   switcher.setAttribute('role','group');
+   switcher.setAttribute('aria-label','Apariencia de SEFEL');
+   switcher.innerHTML=
+    '<button type="button" class="theme-choice" data-theme-choice="light" aria-label="Activar modo claro" aria-pressed="true">'+
+     '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.414 1.414m11.312 11.312 1.414 1.414M2 12h2m16 0h2M4.93 19.07l1.414-1.414M17.656 6.344l1.414-1.414"/></svg>'+
+    '</button>'+
+    '<button type="button" class="theme-choice" data-theme-choice="dark" aria-label="Activar modo oscuro" aria-pressed="false">'+
+     '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486A9 9 0 0 1 11.514 3.015a9 9 0 1 0 9.47 9.47Z"/></svg>'+
+    '</button>';
+   cta.insertAdjacentElement('afterend',switcher);
+  }
+  const current=document.documentElement.getAttribute('data-theme');
+  let saved=current==='light'||current==='dark'?current:'light';
+  if(current!=='light'&&current!=='dark'){
+   try{saved=localStorage.getItem('sefel-color-theme')==='dark'?'dark':'light';}
+   catch(_){saved='light';}
+  }
+  setSefelTheme(saved);
+  all('[data-theme-choice]').forEach(button=>
+   button.addEventListener('click',()=>setSefelTheme(button.dataset.themeChoice,true))
+  );
+ }
  function attachEvents(){
   all('[data-view]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
   all('[data-service]').forEach(b=>b.addEventListener('click',()=>{$('req-service').value=b.dataset.service;showView('cotizar');}));
@@ -906,6 +951,7 @@
   $('generate-code').addEventListener('click',generateCode);
  }
  function init(){
+  initThemePicker();
   attachEvents();
   document.querySelector('.demo-cleanup').hidden=!demo;
   $('login-recovery-panel').hidden=demo;
