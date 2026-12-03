@@ -37,7 +37,9 @@ Deno.serve(async(req:Request)=>{
    const allowed=(Deno.env.get('ALLOWED_ORIGINS')||'').split(',').map(s=>s.trim());
    if(!allowed.includes('https://sefel-django-v9.netlify.app'))
     return json({error:'Falta autorizar el dominio público en Supabase.'},503,cors);
-   const {data:invited,error:inviteError}=await sup.auth.admin.inviteUserByEmail(correo,{redirectTo:'https://sefel-django-v9.netlify.app/#admin'});
+   const origin=req.headers.get('origin')||'';
+   const redirectTo=origin==='https://bryan-pb.github.io'?'https://bryan-pb.github.io/SEFEL_Django_v9/':'https://sefel-django-v9.netlify.app/';
+   const {data:invited,error:inviteError}=await sup.auth.admin.inviteUserByEmail(correo,{redirectTo});
    if(inviteError||!invited.user)return json({error:'No fue posible enviar la invitación. Comprueba Supabase Auth.'},422,cors);
    const {error:insertError}=await sup.from('administrador').insert({id:invited.user.id,correo,nombre,rol:'operador',activo:true});
    if(insertError)throw insertError;
