@@ -115,7 +115,7 @@
 </div>
 </section>
 <section aria-labelledby="folder-heading" class="view" id="view-carpeta"><div class="page-intro"><span class="eyebrow">SEGUIMIENTO DE OBRA</span><h1 id="folder-heading">Carpeta virtual de tu proyecto</h1><p>Consulta fotografías y documentos de tu proyecto utilizando un código privado de 20 caracteres entregado por SEFEL. No requiere crear una cuenta.</p></div><div class="card slim" id="folder-entry"><form id="folder-form"><div class="field"><label for="folder-code">Código de acceso</label><input autocapitalize="characters" autocomplete="off" id="folder-code" maxlength="20" name="codigo" placeholder="Código de 20 caracteres" required="" spellcheck="false"/><span class="field-error" id="folder-error" role="alert"></span></div><button class="btn btn-primary" type="submit">Ver mi proyecto</button></form></div><div hidden="" id="folder-result"></div></section>
-<section aria-labelledby="admin-heading" class="view" id="view-admin"><div class="page-intro"><span class="eyebrow">ACCESO A TU CUENTA</span><h1 id="admin-heading">Iniciar sesión en SEFEL</h1><p>Clientes registrados y personal autorizado. Los visitantes pueden solicitar cotizaciones sin crear una cuenta.</p></div>
+<section aria-labelledby="admin-heading" class="view" id="view-admin"><div class="page-intro" id="account-page-intro"><span class="eyebrow">ACCESO A TU CUENTA</span><h1 id="admin-heading">Iniciar sesión en SEFEL</h1><p>Clientes registrados y personal autorizado. Los visitantes pueden solicitar cotizaciones sin crear una cuenta.</p></div>
 <div class="card slim" id="login-block"><form id="login-form"><div class="field"><label for="login-email">Correo electrónico</label><input autocomplete="username" id="login-email" required="" type="email"/></div><div class="field"><label for="login-pass">Contraseña</label><input autocomplete="current-password" id="login-pass" required="" type="password"/></div><span class="field-error" id="login-error" role="alert"></span><button class="btn btn-primary" type="submit">Iniciar sesión</button></form><div class="demo-roles" id="login-recovery-panel"><button class="btn btn-secondary small" id="login-recovery" type="button">¿Olvidaste tu contraseña?</button><button class="btn btn-secondary small" id="login-register-toggle" type="button">Registrarme como cliente</button><p class="field-help" id="login-recovery-feedback" role="status"></p></div><div class="demo-roles" hidden="" id="demo-roles"><label for="demo-role-select">Rol para probar la intranet</label><select id="demo-role-select"><option value="administrador">Administrador · puede gestionar</option><option value="consulta">Consulta · solo lectura</option><option value="operador">Operador · cambios de estado</option></select><p class="field-help">Solo en esta vista previa. No reemplaza la autenticación real.</p></div>
 <button class="btn btn-secondary" hidden="" id="demo-login" type="button">Entrar a la intranet de prueba</button><p class="field-help" id="login-registration-feedback" role="status" aria-live="polite"></p></div>
 <div id="client-register-block" class="card slim" hidden>
@@ -160,7 +160,32 @@
 <div class="card"><h3>Invitar operador</h3><p class="muted">La invitación se envía a un correo real y permite crear una contraseña propia.</p>
 <form id="staff-invite-form" novalidate><div class="field"><label for="staff-name">Nombre completo</label><input id="staff-name" type="text" autocomplete="name" required maxlength="120" minlength="5" aria-describedby="staff-name-error"><span class="field-error" id="staff-name-error" data-staff-error="nombre" role="status"></span></div>
 <div class="field"><label for="staff-email">Correo del operador</label><input id="staff-email" type="email" autocomplete="email" required maxlength="200" aria-describedby="staff-email-error"><span class="field-error" id="staff-email-error" data-staff-error="correo" role="status"></span></div>
-<button id="staff-invite-submit" class="btn btn-primary" type="submit">Enviar invitación</button></form></div></div></div>
+<button id="staff-invite-submit" class="btn btn-primary" type="submit">Enviar invitación</button></form></div></div>
+<div class="card registered-clients-card">
+  <div class="admin-toolbar">
+    <div><h3>Clientes registrados</h3><p class="muted">Cuentas de clientes creadas en SEFEL. No incluye personas que solo enviaron una cotización.</p></div>
+    <form id="registered-clients-search-form" class="registered-clients-search" role="search">
+      <label class="sr-only" for="registered-clients-search">Buscar cliente registrado por nombre o correo</label>
+      <input id="registered-clients-search" type="search" maxlength="100" autocomplete="off" placeholder="Buscar nombre o correo">
+      <button class="btn btn-secondary small" type="submit">Buscar</button>
+      <button class="btn btn-secondary small" id="registered-clients-refresh" type="button">Actualizar</button>
+    </form>
+  </div>
+  <p class="field-help" id="registered-clients-feedback" role="status" aria-live="polite"></p>
+  <div class="table-scroll">
+    <table aria-label="Cuentas de clientes registrados en SEFEL">
+      <thead><tr><th>Nombre completo</th><th>Correo electrónico</th><th>Fecha de registro</th></tr></thead>
+      <tbody id="registered-clients-body"><tr><td colspan="3">Selecciona «Usuarios» para consultar los clientes registrados.</td></tr></tbody>
+    </table>
+  </div>
+  <div class="registered-clients-pagination">
+    <span class="field-help" id="registered-clients-page-label"></span>
+    <div class="registered-clients-page-buttons">
+      <button class="btn btn-secondary small" id="registered-clients-prev" type="button" disabled>Anterior</button>
+      <button class="btn btn-secondary small" id="registered-clients-next" type="button" disabled>Siguiente</button>
+    </div>
+  </div>
+</div></div>
 <div class="card slim" hidden id="operator-password-panel"><h3 id="account-password-title">Seguridad de tu cuenta</h3><p class="muted" id="account-password-description">Establece tu contraseña para acceder a la intranet.</p>
 <form id="operator-password-form"><div class="field"><label for="operator-new-password">Nueva contraseña (mínimo 12 caracteres)</label><input id="operator-new-password" type="password" minlength="12" autocomplete="new-password" required></div><div class="field"><label for="operator-confirm-password">Confirmar nueva contraseña</label><input id="operator-confirm-password" type="password" minlength="12" autocomplete="new-password" required></div>
 <div class="button-row"><button class="btn btn-primary" id="account-password-submit" type="submit">Guardar contraseña</button><button class="btn btn-secondary" id="account-password-cancel" type="button" hidden>Cancelar</button></div><p class="field-help" id="operator-password-feedback" role="status" aria-live="polite"></p></form></div>
