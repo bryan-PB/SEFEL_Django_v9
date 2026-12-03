@@ -22,7 +22,7 @@ function headerHarness({logged,staffName=''}){
   }
   return buttons.get(id);
  };
- const context={logged,staffName,$:node};
+ const context={logged,staffName,staffRole:'administrador',$:node};
  const begin=app.indexOf(' function updateHeaderAccount(){');
  const end=app.indexOf(' async function displayAuth(){',begin);
  assert.ok(begin>=0&&end>begin,'función de saludo debe existir');
@@ -64,13 +64,13 @@ test('Nombres de perfiles se insertan como texto y nunca se interpretan como HTM
 
 test('Al restaurar la sesión, lee el nombre del perfil autorizado de Supabase',()=>{
  assert.match(app,/sb\.from\('administrador'\)\.select\('nombre,rol,activo'\)\.eq\('id',user\.id\)/);
- assert.match(app,/staffName=logged\?String\(profile\?\.nombre\|\|''\)/);
- assert.match(app,/updateHeaderAccount\(\);\s*\$\('login-block'\)\.hidden=logged/);
+ assert.match(app,/staffName=logged\?String\(profile\.nombre\|\|''\)/);
+ assert.match(app,/updateHeaderAccount\(\);[\s\S]*?\$\('login-block'\)\.hidden=logged\|\|signupOpen/);
  assert.doesNotMatch(app,/user\.user_metadata\.(?:nombre|name)/);
 });
 
 test('Al cerrar sesión borra el nombre y actualiza el botón inmediatamente',()=>{
- assert.match(app,/logged=false;passwordFlow=null;staffName='';staffEmail='';selectedRequest=null;\s*updateHeaderAccount\(\)/);
+ assert.match(app,/logged=false;passwordFlow=null;signupOpen=false;staffName='';staffEmail='';selectedRequest=null;\s*updateHeaderAccount\(\)/);
  assert.match(app,/\$\('header-account'\)\.classList\.toggle\('active',name==='admin'\)/);
 });
 
