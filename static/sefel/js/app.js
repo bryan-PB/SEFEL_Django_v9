@@ -394,7 +394,7 @@
   if(validation){feedback.textContent=validation;$('login-email').focus();return;}
   const button=$('login-recovery');button.disabled=true;feedback.textContent='Enviando enlace de acceso…';
   try{
-   const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://sefel-django-v9.netlify.app/#admin'});
+   const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://sefel-django-v9.netlify.app/'});
    if(error)throw error;
    feedback.textContent='Si el correo corresponde a una cuenta, recibirás un enlace para establecer tu contraseña. Revisa también Spam.';
   }catch(e){console.warn('Restablecimiento de contraseña:',formatError(e));feedback.textContent='No se pudo solicitar el enlace. Revisa la configuración de correos de Supabase.';}
