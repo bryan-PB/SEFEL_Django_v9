@@ -139,6 +139,12 @@
  }
  function clearMessage(id='global-alert'){$(id).hidden=true;$(id).textContent='';}
  const dateNow=()=>new Date().toISOString();
+ // Día de recepción conforme a la zona horaria de la empresa (Chile).
+ function fechaIngresoChile(iso){
+  const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(iso));
+  const get=key=>parts.find(p=>p.type===key)?.value;
+  return [get('year'),get('month'),get('day')].join('-');
+ }
  const showEmpty=(text)=>`<div class="empty">${escapeHtml(text)}</div>`;
  function formatError(error){return error instanceof Error?error.message:String(error||'Ocurrió un error.');}
  function safeUrl(url){return typeof url==='string'&&(url.startsWith('https://')||(demo&&url.startsWith('data:image/')))?url:'#';}
@@ -248,7 +254,7 @@
    const client={id:crypto.randomUUID(),nombre:v.nombre,correo:v.correo,telefono:v.telefono,empresa:company};data.clients.push(client);
    const req={id,folio:number,cliente_id:client.id,cliente:client,servicio_id:v.servicio,region:regionCatalog[Number(v.region)]?.region||'',prioridad:v.prioridad,comuna:v.comuna,descripcion:v.descripcion,urgente:v.urgente,
     estado:'nueva',orden_compra:v.corporativo?v.orden_compra:null,centro_costo:v.corporativo?v.centro_costo:null,
-    emitida_en:null,vigencia_hasta:null,creado_en:dateNow(),archivos:files.map(f=>({nombre_original:f.name,tamano_bytes:f.size,ruta_storage:null})),historial:[]};
+    emitida_en:fechaIngresoChile(dateNow()),vigencia_hasta:null,creado_en:dateNow(),archivos:files.map(f=>({nombre_original:f.name,tamano_bytes:f.size,ruta_storage:null})),historial:[]};
    data.requests.unshift(req);
    if(v.acepta_correo)data.emails.unshift({id:crypto.randomUUID(),solicitud_id:id,tipo:'confirmacion',destinatario:v.correo,estado:'simulada',intentos:0,creada_en:dateNow()});
    if(v.urgente)data.emails.unshift({id:crypto.randomUUID(),solicitud_id:id,tipo:'urgente',destinatario:'administración (sin correo real)',estado:'simulada',intentos:0,creada_en:dateNow()});
@@ -454,7 +460,7 @@
    <div class="request-details-grid"><p><strong>Cliente</strong>${escapeHtml(r.cliente?.nombre||'—')}</p><p><strong>Correo</strong>${escapeHtml(r.cliente?.correo||'—')}</p><p><strong>Teléfono</strong>${escapeHtml(r.cliente?.telefono||'—')}</p><p><strong>Empresa</strong>${escapeHtml(r.cliente?.empresa?.razon_social||'Particular')} ${escapeHtml(r.cliente?.empresa?.rut_empresa||'')}</p><p><strong>Servicio</strong>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||'—')}</p><p><strong>Comuna</strong>${escapeHtml(r.comuna)}</p><p><strong>Prioridad</strong>${escapeHtml(priorityLabels[r.prioridad]||(r.urgente?'Urgente':'Normal'))}</p><p><strong>Estado actual</strong>${stateLabels[r.estado]}</p><p><strong>Orden de compra</strong>${escapeHtml(r.orden_compra||'—')}</p><p><strong>Centro de costo</strong>${escapeHtml(r.centro_costo||'—')}</p></div>
    <div class="detail-section"><h4>Descripción</h4><p>${escapeHtml(r.descripcion)}</p></div>
    <div class="detail-section"><h4>Adjuntos (${attachments.length})</h4>${attachments.map(a=>`<div class="folder-document"><span>📎 ${escapeHtml(a.nombre_original)}</span>${a.url&&safeUrl(a.url)!=='#'?`<a href="${escapeHtml(safeUrl(a.url))}" target="_blank" rel="noopener noreferrer">Abrir (5 min)</a>`:'<span class="muted">'+(demo?'Archivo de demostración':'No disponible')+'</span>'}</div>`).join('')||'<p class="muted">Sin adjuntos.</p>'}</div>
-   <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha emisión de cotización</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||'')}" ${canDates?'':'disabled'}></div><div class="field"><label for="detail-expiry">Válida hasta</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" ${canDates?'':'disabled'}></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteRequest?'<button id="detail-delete-request" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar solicitud</button>':''}</div>
+   <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha de emisión (automática)</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||fechaIngresoChile(r.creado_en))}" disabled aria-describedby="detail-issued-help"><span id="detail-issued-help" class="field-help">Se fija el día de recepción y no puede modificarse.</span></div><div class="field"><label for="detail-expiry">Fecha de vencimiento (editable)</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" min="${escapeHtml(r.emitida_en||fechaIngresoChile(r.creado_en))}" ${canWrite?'':'disabled'}></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteRequest?'<button id="detail-delete-request" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar solicitud</button>':''}</div>
    <div class="detail-section"><h4>Historial de estados</h4>${history.map(h=>`<p>${fdate(h.cambiado_en)} · ${escapeHtml(stateLabels[h.estado_anterior]||h.estado_anterior)} → <strong>${escapeHtml(stateLabels[h.estado_nuevo]||h.estado_nuevo)}</strong></p>`).join('')||'<p class="muted">Todavía no hay cambios.</p>'}</div>`;
   $('request-detail').innerHTML=html;$('request-detail').hidden=false;
   $('detail-close').addEventListener('click',()=>{$('request-detail').hidden=true;selectedRequest=null;});
@@ -464,25 +470,26 @@
  }
  async function saveRequestChanges(id){
   const r=requests.find(x=>x.id===id);if(!r)return;
-  const isAdmin=staffRole==='administrador';
-  if(!isAdmin&&staffRole!=='operador')throw Error('No tienes permiso para modificar solicitudes.');
+  if(!['administrador','operador'].includes(staffRole))throw Error('No tienes permiso para modificar solicitudes.');
   const status=$('detail-status').value;
-  const issued=isAdmin?$('detail-issued').value||null:null;
-  const expiry=isAdmin?$('detail-expiry').value||null:null;
-  if(isAdmin&&issued&&expiry&&expiry<issued){message('La vigencia no puede ser anterior a la fecha de emisión.');return;}
-  if(!isAdmin&&status===r.estado){message('El estado no ha cambiado.','success');return;}
+  const issued=r.emitida_en||fechaIngresoChile(r.creado_en);
+  const expiry=$('detail-expiry').value||null;
+  const expiryChanged=expiry!==(r.vigencia_hasta||null);
+  if(expiry&&expiry<issued){message('El vencimiento no puede ser anterior a la fecha de emisión.');return;}
+  if(!expiryChanged&&status===r.estado){message('No hay cambios para guardar.','success');return;}
   const btn=$('detail-save');btn.disabled=true;
   try{
    if(demo){
     const item=data.requests.find(x=>x.id===id);
     if(item.estado!==status)item.historial.unshift({estado_anterior:item.estado,estado_nuevo:status,cambiado_en:dateNow()});
     item.estado=status;
-    if(isAdmin){item.emitida_en=issued;item.vigencia_hasta=expiry;}
+    // Nunca modificar la fecha de emisión; vencimiento sí es editable.
+    if(expiryChanged)item.vigencia_hasta=expiry;
     persist();
    }else{
-    if(isAdmin){
-     const {error}=await sb.from('solicitud').update({emitida_en:issued,vigencia_hasta:expiry}).eq('id',id);
-     if(error)throw error;
+    if(expiryChanged){
+     const result=await sb.rpc('change_request_expiry',{request_id:id,new_expiry:expiry});
+     if(result.error)throw result.error;
     }
     if(status!==r.estado){
      const result=await sb.rpc('change_request_status',{request_id:id,new_status:status});
@@ -490,7 +497,7 @@
     }
    }
    await refreshDashboard();
-   message(demo?'Cambio guardado en la demostración local.':'Estado guardado en Supabase y registrado en el historial.','success');
+   message(demo?'Cambio guardado en la demostración local.':'Cambios guardados en Supabase. La fecha de emisión permanece fija.','success');
   }finally{btn.disabled=false;}
  }
  // Primera confirmación: advertencia; segunda: escritura del identificador exacto.
