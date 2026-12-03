@@ -14,7 +14,7 @@ function authHarness(hash){
  let listener;
  const context={
   cfg:{supabaseUrl:'https://example.supabase.co',publishableKey:'sb_publishable_test'},
-  location:{hash,pathname:'/',search:''},URLSearchParams,sb:null,passwordRecovery:false,
+  location:{hash,pathname:'/',search:''},URLSearchParams,sb:null,passwordFlow:null,
   history:{state:null,replaceState:(_state,_unused,url)=>{calls.push('normalizar');context.location.hash=url.slice(url.indexOf('#'));}},
   setTimeout:fn=>scheduled.push(fn),
   displayAuth:()=>{calls.push('render');return Promise.resolve();},
@@ -46,7 +46,7 @@ test('Un enlace de invitación abre la intranet después de validar la sesión',
 test('Un enlace de recuperación permite mostrar el formulario del operador',()=>{
  const app=authHarness('#access_token=test-token&type=recovery');
  app.emit('PASSWORD_RECOVERY',{user:{id:'test'}});
- assert.equal(app.context.passwordRecovery,true);
+ assert.equal(app.context.passwordFlow,'recovery');
  assert.deepEqual(app.calls,['view:admin','render']);
 });
 test('Cerrar sesión actualiza el formulario sin navegar desde la web pública',()=>{
@@ -59,7 +59,7 @@ test('Corrige el fragmento doble de recuperación antes de iniciar Supabase',()=
  const app=authHarness('#admin#access_token=test-token&refresh_token=test-refresh&type=recovery');
  assert.equal(app.context.location.hash,'#access_token=test-token&refresh_token=test-refresh&type=recovery');
  app.emit('PASSWORD_RECOVERY',{user:{id:'test'}});
- assert.equal(app.context.passwordRecovery,true);
+ assert.equal(app.context.passwordFlow,'recovery');
  assert.deepEqual(app.calls,['normalizar','view:admin','render']);
 });
 test('Corrige el fragmento doble de invitación y carga el panel de operador',()=>{
@@ -75,6 +75,26 @@ test('No modifica las rutas ni los enlaces válidos',()=>{
  const recovery=authHarness('#access_token=test-token&type=recovery');
  assert.equal(recovery.context.location.hash,'#access_token=test-token&type=recovery');
  assert.deepEqual(recovery.calls,[]);
+});
+
+
+test('Un enlace nuevo de invitación identifica solo la activación inicial',()=>{
+ const app=authHarness('#access_token=invite-token&type=invite');
+ assert.equal(app.context.passwordFlow,'invite');
+ app.emit('SIGNED_IN',{user:{id:'test'}});
+ assert.deepEqual(app.calls,['view:admin','render']);
+});
+test('El inicio normal nunca fuerza la creación de contraseña',()=>{
+ const app=authHarness('#admin');
+ assert.equal(app.context.passwordFlow,null);
+ app.emit('SIGNED_IN',{user:{id:'operador'}});
+ assert.equal(app.context.passwordFlow,null);
+});
+test('Cerrar sesión elimina el estado temporal de recuperación',()=>{
+ const app=authHarness('#access_token=test&type=recovery');
+ assert.equal(app.context.passwordFlow,'recovery');
+ app.emit('SIGNED_OUT',null);
+ assert.equal(app.context.passwordFlow,null);
 });
 
 test('El correo de recuperación vuelve a la raíz, sin fragmentos duplicados',()=>{

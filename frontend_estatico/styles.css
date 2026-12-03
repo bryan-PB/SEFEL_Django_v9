@@ -266,3 +266,12 @@ nav .nav-cta{font-size:.81rem;padding-left:12px;padding-right:12px}
 @media(prefers-reduced-motion:reduce){
  .theme-choice{transition:none}
 }
+
+/* Ajustes de cuenta: cambio de contraseña voluntario, visible para ambos roles. */
+.account-actions{display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+#operator-password-panel .button-row{align-items:center}
+@media(max-width:720px){
+ .admin-head{flex-wrap:wrap}
+ .account-actions{justify-content:flex-start}
+ .account-actions .btn{min-height:42px}
+}
