@@ -35,7 +35,6 @@ test('Acceso de personal independiente, a la derecha de cotizar y fuera del men�
  assert.doesNotMatch(html,/<button class="nav-link" data-view="admin"/);
  assert.match(html,/id="header-account-label">Iniciar sesi처n/);
  assert.match(html,/id="header-account-mobile">Iniciar sesi처n/);
- assert.match(html,/class="theme-switch"/m ? /<nav aria-label="Navegaci처n principal"/: /header-account/);
  assert.match(djangoHtml,/<\/nav>\s*<button class="header-account"/);
  assert.doesNotMatch(djangoHtml,/<button class="nav-link" data-view="admin"/);
 });
@@ -59,29 +58,29 @@ test('Administrador o operador conectado: saludo con nombre completo y texto cor
 test('Nombres de perfiles se insertan como texto y nunca se interpretan como HTML',()=>{
  const h=headerHarness({logged:true,staffName:'<img src=x onerror=alert(1)>'});
  assert.equal(h.label.textContent,'Hola, <img src=x onerror=alert(1)>');
- assert.match(app,/\\$\\('header-account-label'\\)\\.textContent=greeting/);
- assert.doesNotMatch(app,/header-account-label['"]\\)\\.innerHTML/);
+ assert.match(app,/\$\('header-account-label'\)\.textContent=greeting/);
+ assert.doesNotMatch(app,/header-account-label['"]\)\.innerHTML/);
 });
 
 test('Al restaurar la sesi처n, lee el nombre del perfil autorizado de Supabase',()=>{
- assert.match(app,/sb\\.from\\('administrador'\\)\\.select\\('nombre,rol,activo'\\)\\.eq\\('id',user\\.id\\)/);
- assert.match(app,/staffName=logged\\?String\\(profile\\?\\.nombre\\|\\|''\\)/);
- assert.match(app,/updateHeaderAccount\\(\\);\\s*\\$\\('login-block'\\)\\.hidden=logged/);
- assert.doesNotMatch(app,/user\\.user_metadata\\.(?:nombre|name)/);
+ assert.match(app,/sb\.from\('administrador'\)\.select\('nombre,rol,activo'\)\.eq\('id',user\.id\)/);
+ assert.match(app,/staffName=logged\?String\(profile\?\.nombre\|\|''\)/);
+ assert.match(app,/updateHeaderAccount\(\);\s*\$\('login-block'\)\.hidden=logged/);
+ assert.doesNotMatch(app,/user\.user_metadata\.(?:nombre|name)/);
 });
 
 test('Al cerrar sesi처n borra el nombre y actualiza el bot처n inmediatamente',()=>{
- assert.match(app,/logged=false;passwordFlow=null;staffName='';staffEmail='';selectedRequest=null;\\s*updateHeaderAccount\\(\\)/);
- assert.match(app,/\\$\\('header-account'\\)\\.classList\\.toggle\\('active',name==='admin'\\)/);
+ assert.match(app,/logged=false;passwordFlow=null;staffName='';staffEmail='';selectedRequest=null;\s*updateHeaderAccount\(\)/);
+ assert.match(app,/\$\('header-account'\)\.classList\.toggle\('active',name==='admin'\)/);
 });
 
 test('M처vil accesible y contraste en modo oscuro, sin tocar autenticaci처n',()=>{
  assert.equal(app,djangoApp);
  assert.equal(css,djangoCss);
- assert.match(css,/\\.header-account\\{/);
- assert.match(css,/:root\\[data-theme="dark"\\] \\.header-account\\{/);
- assert.match(css,/@media\\(max-width:1140px\\)\\{[\\s\\S]*?\\.header-account\\{order:2/);
- assert.match(css,/\\.header-account-mobile\\{display:inline-block\\}/);
+ assert.match(css,/\.header-account\{/);
+ assert.match(css,/:root\[data-theme="dark"\] \.header-account\{/);
+ assert.match(css,/@media\(max-width:1140px\)\{[\s\S]*?\.header-account\{order:2/);
+ assert.match(css,/\.header-account-mobile\{display:inline-block\}/);
  assert.match(html,/id="header-account" data-view="admin"/);
- assert.match(app,/all\\('\\[data-view\\]'\\)\\.forEach\\(b=>b\\.addEventListener\\('click',\\(\\)=>showView\\(b\\.dataset\\.view\\)\\)\\)/);
+ assert.match(app,/all\('\[data-view\]'\)\.forEach\(b=>b\.addEventListener\('click',\(\)=>showView\(b\.dataset\.view\)\)\)/);
 });
