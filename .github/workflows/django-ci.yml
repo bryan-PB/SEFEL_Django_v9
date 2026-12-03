@@ -1,7 +1,7 @@
 name: Django SEFEL CI
 on:
   push:
-    paths: ['**/*.py', 'requirements.txt', '.github/workflows/django-ci.yml', 'contacto/**', 'cotizaciones/**', 'proyectos/**', 'servicios/**', 'supabase/functions/**', 'tests/turnstile.test.mjs', 'tests/roles.test.mjs', 'frontend_estatico/**', 'scripts/build_public.sh']
+    paths: ['**/*.py', 'requirements.txt', '.github/workflows/django-ci.yml', 'contacto/**', 'cotizaciones/**', 'proyectos/**', 'servicios/**', 'supabase/functions/**', 'tests/turnstile.test.mjs', 'tests/roles.test.mjs', 'tests/fecha-emision-inmutable.test.mjs', 'frontend_estatico/**', 'scripts/build_public.sh']
   pull_request:
     paths: ['**/*.py', 'requirements.txt', '.github/workflows/django-ci.yml', 'contacto/**', 'cotizaciones/**', 'proyectos/**', 'servicios/**', 'frontend_estatico/**', 'static/sefel/js/app.js', 'tests/auth-session.test.mjs', 'tests/operator-permissions.test.mjs', 'tests/github-pages.test.mjs', 'tests/mail-scheduler.test.mjs', 'tests/mail-email-template.test.mjs', 'tests/destructive-confirmations.test.mjs', 'tests/theme-switch.test.mjs', 'tests/fecha-emision-inmutable.test.mjs', 'supabase/functions/**', 'supabase/migrations/**']
 jobs:
