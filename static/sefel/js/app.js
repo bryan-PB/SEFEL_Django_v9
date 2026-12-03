@@ -26,7 +26,7 @@
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
- let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[];
+ let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordRecovery=!demo&&new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
  function currentServices(){return demo?data.services:liveServices;}
@@ -130,7 +130,7 @@
   const admin=staffRole==='administrador';
   all('#tab-proyectos input,#tab-proyectos textarea,#tab-proyectos select,#tab-proyectos button,#tab-servicios input,#tab-servicios textarea,#tab-servicios select,#tab-servicios button').forEach(x=>x.disabled=!admin);
   all('[data-tab]').forEach(x=>{x.hidden=!admin&&x.dataset.tab!=='solicitudes';});
-  $('operator-password-panel').hidden=demo||!logged||staffRole!=='operador';
+  $('operator-password-panel').hidden=demo||!logged||(staffRole!=='operador'&&!passwordRecovery);
   if(!admin&&currentTab!=='solicitudes')showAdminTab('solicitudes');
  }
  function message(text,type='error',id='global-alert'){
@@ -343,6 +343,13 @@
   const ok=typeof window.supabase?.createClient==='function'&&cfg.supabaseUrl&&cfg.publishableKey;
   if(!ok){message('Para usar el modo live configura la URL y la clave pública de Supabase, y sirve el sitio con conexión a Internet.','error');return false;}
   sb=window.supabase.createClient(cfg.supabaseUrl,cfg.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+  sb.auth.onAuthStateChange(event=>{
+   if(event==='PASSWORD_RECOVERY'){
+    passwordRecovery=true;
+    // Posponer la navegación hasta después de que Supabase complete el evento.
+    setTimeout(()=>showView('admin'),0);
+   }
+  });
   return true;
  }
  async function displayAuth(){
@@ -367,6 +374,20 @@
   if(error){$('login-error').textContent='Correo o contraseña incorrectos.';return;}
   await displayAuth();
   if(!logged){await sb.auth.signOut();$('login-error').textContent='Esta cuenta no tiene autorización para ingresar a la intranet.';}
+ }
+ async function requestPasswordRecovery(){
+  if(demo||!sb)return;
+  const email=V.t($('login-email').value).toLowerCase();
+  const validation=V.email(email);
+  const feedback=$('login-recovery-feedback');
+  if(validation){feedback.textContent=validation;$('login-email').focus();return;}
+  const button=$('login-recovery');button.disabled=true;feedback.textContent='Enviando enlace de acceso…';
+  try{
+   const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://sefel-django-v9.netlify.app/#admin'});
+   if(error)throw error;
+   feedback.textContent='Si el correo corresponde a una cuenta, recibirás un enlace para establecer tu contraseña. Revisa también Spam.';
+  }catch(e){console.warn('Restablecimiento de contraseña:',formatError(e));feedback.textContent='No se pudo solicitar el enlace. Revisa la configuración de correos de Supabase.';}
+  finally{button.disabled=false;}
  }
  async function signOut(){if(!demo&&sb)await sb.auth.signOut();logged=false;selectedRequest=null;$('request-detail').hidden=true;$('admin-block').hidden=true;$('login-block').hidden=false;$('login-pass').value='';}
  async function refreshDashboard(){
@@ -681,7 +702,7 @@
  }
  async function updateOperatorPassword(event){
   event.preventDefault();
-  if(demo||staffRole!=='operador')return;
+  if(demo||!logged)return;
   const password=$('operator-new-password').value;
   if(password.length<12){$('operator-password-feedback').textContent='Usa al menos 12 caracteres.';return;}
   const {error}=await sb.auth.updateUser({password});
@@ -743,6 +764,7 @@
   $('request-form').addEventListener('reset',()=>setTimeout(()=>{formErrors({});$('file-list').innerHTML='';$('corporate-fields').hidden=true;populateComunas();},0));
   $('folder-form').addEventListener('submit',handleFolder);
   $('login-form').addEventListener('submit',signIn);
+  $('login-recovery').addEventListener('click',()=>requestPasswordRecovery());
   $('demo-login').addEventListener('click',()=>{logged=true;staffRole=$('demo-role-select').value;displayAuth().catch(e=>message(formatError(e)));});
   $('logout').addEventListener('click',()=>signOut().catch(e=>message(formatError(e))));
   $('staff-invite-form').addEventListener('submit',inviteStaff);
@@ -767,6 +789,7 @@
  function init(){
   attachEvents();
   document.querySelector('.demo-cleanup').hidden=!demo;
+  $('login-recovery-panel').hidden=demo;
   if(demo){$('environment-banner').textContent='VISTA PREVIA V10.1 · Duplicados y archivos comprobados · Sin Supabase ni correos reales.';$('demo-login').hidden=false;$('demo-roles').hidden=false;}
   else{const connected=initSupabase();$('environment-banner').textContent=connected?'SEFEL · Entorno conectado a Supabase':'CONFIGURACIÓN INCOMPLETA — Supabase no está conectado';if(connected){setupTurnstile();fetchLiveServices().catch(e=>console.warn('Servicios',e));}}
   refreshServiceCatalog();
@@ -775,6 +798,7 @@
   const viewFromDjango=document.body.dataset.initialView;
   if(viewFromDjango&&$('view-'+viewFromDjango))showView(viewFromDjango);
   if(location.hash.startsWith('#')){const desired=location.hash.slice(1);if($('view-'+desired))showView(desired);}
+  if(passwordRecovery)showView('admin');
  }
  init();
 })();
