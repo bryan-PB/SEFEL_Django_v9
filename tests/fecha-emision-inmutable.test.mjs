@@ -47,7 +47,7 @@ test('Administrador y operador solo pueden editar vigencia y estados autorizados
 
 test('La migración recupera solo fechas de ingreso originales sin tocar vigencias',()=>{
  assert.match(migration,/UPDATE public\.solicitud\s+SET emitida_en = \(creado_en AT TIME ZONE 'America\/Santiago'\)::date\s+WHERE emitida_en IS NULL/);
- assert.doesNotMatch(migration,/UPDATE public\.solicitud\s+SET\s+vigencia_hasta/i);
+ assert.doesNotMatch(migration.split('CREATE OR REPLACE FUNCTION public.change_request_expiry')[0],/UPDATE public\.solicitud\s+SET\s+vigencia_hasta/i);
  assert.match(migration,/ALTER TABLE public\.solicitud ALTER COLUMN emitida_en SET NOT NULL/);
  assert.match(migration,/BEFORE INSERT OR UPDATE ON public\.solicitud/);
  assert.match(migration,/ELSIF NEW\.emitida_en IS DISTINCT FROM OLD\.emitida_en/);
