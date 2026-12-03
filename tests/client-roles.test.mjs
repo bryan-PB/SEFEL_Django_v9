@@ -126,7 +126,7 @@ test('Registro requiere dos contraseñas iguales, nombre válido y consentimient
  assert.match(html,/id="client-register-consent"[^>]*type="checkbox" required/);
  assert.match(app,/if\(password.length<12\)/);
  assert.match(app,/if\(password!==confirmation\)/);
- assert.match(app,/if\(!\$\\('client-register-consent'\\)\.checked\)/);
+ assert.ok(app.includes("if(!$('client-register-consent').checked)"));
  assert.match(app,/sb\.auth\.signUp\(\{/);
  assert.match(app,/emailRedirectTo:location\.origin\+location\.pathname/);
 });
