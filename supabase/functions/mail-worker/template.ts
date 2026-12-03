@@ -11,8 +11,8 @@ export type MailContent={subject:string;text:string;html:string};
 export type MailEnvelope={from:string;to:string;subject:string;text:string;html:string};
 
 const oneLine=(value:unknown)=>String(value??'').replace(/[\r\n\t]+/g,' ').trim();
-export const escapeHtml=(value:unknown)=>oneLine(value).replace(/[&<>"']/g,
- c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]||c));
+const htmlEntities:Record<string,string>={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
+export const escapeHtml=(value:unknown)=>oneLine(value).replace(/[&<>"']/g,c=>htmlEntities[c]||c);
 const priorityLabel=(value:string|undefined|null,urgent:boolean|undefined|null)=>{
  if(value==='urgente'||urgent===true)return 'Urgente';
  if(value==='flexible')return 'Puede esperar';
