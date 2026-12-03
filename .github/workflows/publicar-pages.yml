@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -43,6 +44,25 @@ jobs:
         uses: actions/upload-pages-artifact@v4
         with:
           path: _site
+      - name: Esperar que GitHub registre el artefacto
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for intento in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            total="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name == "github-pages" and .expired == false)] | length' 2>/dev/null || echo 0)"
+            if [[ "$total" == "1" ]]; then
+              echo "Artefacto de Pages disponible."
+              sleep 3
+              exit 0
+            fi
+            if [[ "$total" =~ ^[0-9]+$ ]] && (( total > 1 )); then
+              echo "::error::Hay varios artefactos github-pages en una misma ejecución."
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "::error::GitHub no ha registrado el artefacto para publicar."
+          exit 1
       - name: Publicar sitio
         id: deployment
         uses: actions/deploy-pages@v4
