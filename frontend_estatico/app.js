@@ -26,7 +26,7 @@
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
- let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
+ let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
  function currentServices(){return demo?data.services:liveServices;}
