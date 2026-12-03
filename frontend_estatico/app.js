@@ -342,6 +342,12 @@
  function initSupabase(){
   const ok=typeof window.supabase?.createClient==='function'&&cfg.supabaseUrl&&cfg.publishableKey;
   if(!ok){message('Para usar el modo live configura la URL y la clave pública de Supabase, y sirve el sitio con conexión a Internet.','error');return false;}
+  // Supabase agrega sus tokens al fragmento de redirectTo; si termina en
+  // #admin#access_token=..., el fragmento no es válido para supabase-js.
+  // Normalizamos antes de crear el cliente, sin registrar ni exponer tokens.
+  if(/^#admin#(?:access_token|refresh_token|type|error|error_code)=/.test(location.hash)){
+   history.replaceState(history.state,'',location.pathname+location.search+'#'+location.hash.slice('#admin#'.length));
+  }
   // Capturamos el enlace antes de que Supabase limpie los tokens de la URL.
   const authParams=new URLSearchParams(location.hash.slice(1));
   const fromEmailLink=authParams.has('access_token')||authParams.has('refresh_token')||['invite','recovery'].includes(authParams.get('type'));
