@@ -28,6 +28,16 @@ Incorporar registro público **solo como cliente** al botón «Iniciar sesión»
 - `public.cuenta_cliente` usa RLS: solo puede leer y crear su propia fila un usuario `authenticated` que no pertenezca al personal activo. No hay políticas de modificación o borrado del perfil desde el navegador.
 - Las políticas existentes de `solicitud`, `cliente`, `administrador`, `proyecto` y `storage.objects` continúan sin cambios. No se concede acceso interno a los clientes.
 
+## Directorio de clientes registrados (solo administrador)
+
+En **Intranet → Usuarios**, debajo de las tarjetas de personal e invitación, hay una tabla de **Clientes registrados** con nombre completo, correo electrónico y fecha de registro. Permite buscar por nombre o correo y mostrar 50 cuentas por página, sin invitaciones, activación ni edición de permisos desde este listado.
+
+- La tabla usa `public.cuenta_cliente`, cuyos registros se crean al confirmar el correo y acceder con una cuenta de cliente. **No** utiliza `public.cliente`, que reúne antecedentes de personas que solicitaron cotizaciones sin necesariamente registrar una cuenta.
+- El correo proviene de `auth.users` mediante la función `public.list_registered_clients(text, integer, integer)`.
+- La función comprueba `public.is_admin()` en PostgreSQL antes de leer los correos. Las cuentas de cliente, los operadores y los visitantes no pueden invocarla con éxito. El permiso EXECUTE se retira de `PUBLIC` y `anon`.
+- La nueva sección es solo lectura: no invita, promueve, elimina ni modifica cuentas. No concede acceso a solicitudes históricas.
+- Tras iniciar sesión, el encabezado público «Iniciar sesión en SEFEL» desaparece para cualquier usuario autenticado y retorna cuando se cierra la sesión.
+
 ## Registro y recuperación
 1. «Iniciar sesión» → «Registrarme como cliente».
 2. Se solicita nombre completo, correo, contraseña mínima de 12 caracteres, confirmación y consentimiento de tratamiento de datos.
