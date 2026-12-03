@@ -362,7 +362,7 @@
   if(lookup.error)throw lookup.error;
   if(lookup.data)return lookup.data;
   const name=V.t(user.user_metadata?.nombre_cliente||'');
-  if(user.email_confirmed_at&&user.user_metadata?.registro_cliente===true&&!V.name(name)){
+  if(user.email_confirmed_at&&user.user_metadata?.registro_cliente===true&&!V.clientName(name)){
    const inserted=await sb.from('cuenta_cliente').insert({user_id:user.id,nombre:name}).select('nombre').single();
    if(!inserted.error)return inserted.data;
    if(inserted.error.code==='23505'){
@@ -374,11 +374,36 @@
   }
   return null;
  }
+ // Validación de registro en línea; no confundir foco del navegador con datos aceptados.
+ const clientRegisterFields={
+  nombre:['client-register-name','client-register-name-error'],
+  correo:['client-register-email','client-register-email-error'],
+  contrasena:['client-register-password','client-register-password-error'],
+  confirmacion:['client-register-confirm','client-register-confirm-error']
+ };
+ function validateClientRegisterField(kind){
+  const ids=clientRegisterFields[kind],field=$(ids[0]),value=field.value;
+  let error=null;
+  if(kind==='nombre')error=V.clientName(value);
+  else if(kind==='correo')error=V.email(value);
+  else if(kind==='contrasena')error=value.length<12?'Escribe una contraseña de al menos 12 caracteres.':null;
+  else if(kind==='confirmacion')error=!value?'Confirma tu nueva contraseña.':value!==$('client-register-password').value?'Las contraseñas no coinciden.':null;
+  field.setAttribute('aria-invalid',String(Boolean(error)));
+  $(ids[1]).textContent=error||'';
+  return error;
+ }
+ function clearClientRegisterErrors(){
+  for(const ids of Object.values(clientRegisterFields)){
+   $(ids[0]).removeAttribute('aria-invalid');
+   $(ids[1]).textContent='';
+  }
+  $('client-register-feedback').textContent='';
+ }
  function showClientRegistration(open){
   signupOpen=Boolean(open&&!demo&&!logged);
   $('login-block').hidden=signupOpen||logged;
   $('client-register-block').hidden=!signupOpen;
-  if(signupOpen){$('client-register-feedback').textContent='';$('client-register-name').focus();}
+  if(signupOpen){clearClientRegisterErrors();$('client-register-name').focus();}
  }
  async function registerClient(event){
   event.preventDefault();
@@ -386,12 +411,13 @@
   const feedback=$('client-register-feedback'),name=V.t($('client-register-name').value),
    email=V.t($('client-register-email').value).toLowerCase(),
    password=$('client-register-password').value,confirmation=$('client-register-confirm').value;
-  const nameError=V.name(name),emailError=V.email(email);
-  $('client-register-name-error').textContent=nameError||'';
-  $('client-register-email-error').textContent=emailError||'';
-  if(nameError||emailError){feedback.textContent='Corrige los campos indicados.';return;}
-  if(password.length<12){feedback.textContent='La contraseña debe contener al menos 12 caracteres.';return;}
-  if(password!==confirmation){feedback.textContent='Las contraseñas no coinciden.';return;}
+  const issues=Object.fromEntries(Object.keys(clientRegisterFields).map(kind=>[kind,validateClientRegisterField(kind)]));
+  const firstError=Object.keys(issues).find(kind=>Boolean(issues[kind]));
+  if(firstError){
+   feedback.textContent='Corrige los campos marcados antes de crear tu cuenta.';
+   $(clientRegisterFields[firstError][0]).focus();
+   return;
+  }
   if(!$('client-register-consent').checked){feedback.textContent='Debes aceptar el tratamiento de datos para crear la cuenta.';return;}
   const button=$('client-register-submit');button.disabled=true;feedback.textContent='';
   try{
@@ -400,7 +426,7 @@
      data:{nombre_cliente:name,registro_cliente:true}}
    });
    if(error)throw error;
-   signupOpen=false;$('client-register-form').reset();
+   signupOpen=false;$('client-register-form').reset();clearClientRegisterErrors();
    $('client-register-block').hidden=true;$('login-block').hidden=false;
    $('login-registration-feedback').textContent='Si la cuenta requiere confirmación, revisa tu correo y abre el enlace de SEFEL. Después podrás entrar con tu contraseña.';
    if(result?.session)await displayAuth();
@@ -1080,6 +1106,24 @@
   $('login-register-toggle').addEventListener('click',()=>showClientRegistration(true));
   $('client-register-back').addEventListener('click',()=>showClientRegistration(false));
   $('client-register-form').addEventListener('submit',registerClient);
+  for(const [kind,ids] of Object.entries(clientRegisterFields)){
+   const field=$(ids[0]);
+   field.addEventListener('blur',()=>validateClientRegisterField(kind));
+   field.addEventListener('input',()=>{
+    const shouldRecheck=field.getAttribute('aria-invalid')==='true'
+     ||(kind==='nombre'&&V.t(field.value).length>=5)
+     ||(kind==='contrasena'&&field.value.length>0)
+     ||(kind==='confirmacion'&&field.value.length>0);
+    if(shouldRecheck)validateClientRegisterField(kind);
+    $('client-register-feedback').textContent='';
+    // Cambiar la contraseña invalida la confirmación anterior.
+    if(kind==='contrasena'&&$('client-register-confirm').value)
+     validateClientRegisterField('confirmacion');
+   });
+  }
+  $('client-register-consent').addEventListener('change',()=>{
+   if($('client-register-consent').checked)$('client-register-feedback').textContent='';
+  });
   $('login-recovery').addEventListener('click',()=>requestPasswordRecovery());
   $('demo-login').addEventListener('click',()=>{logged=true;staffRole=$('demo-role-select').value;displayAuth().catch(e=>message(formatError(e)));});
   for(const id of ['logout','client-logout'])$(id).addEventListener('click',async()=>{const approved=await showSefelDialog({title:'¿Cerrar sesión?',message:'Vas a salir de tu cuenta SEFEL. Para volver a ingresar necesitarás tu correo y contraseña.',actionLabel:'Cerrar sesión',kind:'info'});if(!approved)return;try{await signOut();await showSefelDialog({title:'Sesión cerrada',message:'Tu sesión en SEFEL se cerró correctamente.',actionLabel:'Aceptar',kind:'success',notice:true});}catch(e){message(formatError(e));}});
