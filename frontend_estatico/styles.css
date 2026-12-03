@@ -324,3 +324,19 @@ nav .nav-cta{font-size:.81rem;padding-left:12px;padding-right:12px}
 @media(prefers-reduced-motion:reduce){
  .header-account{transition:none}
 }
+
+/* Clientes: panel independiente de la intranet de personal. */
+#client-register-block{max-width:570px;margin:0 auto}
+#client-register-block h2{margin-bottom:12px}
+#client-register-block .check-row{margin:12px 0 20px}
+#client-register-block .button-row{flex-wrap:wrap}
+#login-register-toggle{margin-left:6px}
+.client-account-panel{max-width:850px;margin:0 auto}
+.client-account-panel .admin-head{padding-bottom:18px;margin-bottom:25px;border-bottom:1px solid var(--border)}
+.client-account-panel .eyebrow{margin-bottom:8px}
+.client-account-panel .button-row{margin:22px 0;flex-wrap:wrap}
+.client-account-panel .alert{line-height:1.6}
+@media(max-width:720px){
+ #login-register-toggle{margin-left:0}
+ .client-account-panel .admin-head{align-items:flex-start}
+}
