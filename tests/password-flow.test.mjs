@@ -114,5 +114,5 @@ test('Los controles para recuperar o cambiar la clave están disponibles',()=>{
  assert.match(html,/id="operator-confirm-password"[^>]*type="password"/);
  assert.match(app,/resetPasswordForEmail\(email,\{redirectTo:location\.origin\+location\.pathname\}\)/);
  assert.doesNotMatch(app,/staffRole!=='operador'&&!passwordRecovery/);
- assert.match(app,/passwordFlow=null;\s*\/\/ Una sesión normal/);
+ assert.match(app,/Una sesión normal no debe abrir el formulario de invitación\.[\s\S]*?passwordFlow=null;/);
 });
