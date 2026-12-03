@@ -12,7 +12,7 @@
   return;
  }
  var suffix=loc.pathname.indexOf(root)===0?loc.pathname.slice(root.length):'';
- var segment=suffix.replace(/^\\/+|\\/+$/g,'').toLowerCase();
+ var segment=suffix.split('/').filter(Boolean).join('/').toLowerCase();
  var views={
   inicio:'inicio',nosotros:'nosotros',servicios:'servicios',
   portafolio:'portafolio',carpeta:'carpeta',cotizar:'cotizar',
