@@ -405,11 +405,12 @@
   if(!logged)return;
   if(demo){requests=[...data.requests];projects=[...data.projects];clients=[...data.clients];emails=[...data.emails];}
   else{
+   const canReadAdminData=staffRole==='administrador';
    const [r,p,c,n]=await Promise.all([
     sb.from('solicitud').select('*,cliente:cliente_id(id,nombre,correo,telefono,empresa:empresa_id(rut_empresa,razon_social)),servicio:servicio_id(nombre)').order('creado_en',{ascending:false}).limit(300),
-    sb.from('proyecto').select('*').order('creado_en',{ascending:false}).limit(150),
+    canReadAdminData?sb.from('proyecto').select('*').order('creado_en',{ascending:false}).limit(150):Promise.resolve({data:[],error:null}),
     sb.from('cliente').select('id,nombre,correo,empresa:empresa_id(rut_empresa,razon_social)').order('nombre').limit(500),
-    sb.from('notificacion').select('*').order('creada_en',{ascending:false}).limit(300)
+    canReadAdminData?sb.from('notificacion').select('*').order('creada_en',{ascending:false}).limit(300):Promise.resolve({data:[],error:null})
    ]);
    for(const response of [r,p,c,n])if(response.error)throw response.error;
    requests=r.data||[];projects=p.data||[];clients=c.data||[];emails=n.data||[];
