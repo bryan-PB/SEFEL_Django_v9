@@ -70,7 +70,7 @@ test('Al restaurar la sesión, lee el nombre del perfil autorizado de Supabase',
 });
 
 test('Al cerrar sesión borra el nombre y actualiza el botón inmediatamente',()=>{
- assert.match(app,/logged=false;passwordFlow=null;signupOpen=false;staffName='';staffEmail='';selectedRequest=null;\s*updateHeaderAccount\(\)/);
+ assert.match(app,/logged=false;passwordFlow=null;signupOpen=false;staffName='';staffEmail='';selectedRequest=null;[\s\S]*?updateHeaderAccount\(\)/);
  assert.match(app,/\$\('header-account'\)\.classList\.toggle\('active',name==='admin'\)/);
 });
 

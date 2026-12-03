@@ -340,3 +340,22 @@ nav .nav-cta{font-size:.81rem;padding-left:12px;padding-right:12px}
  #login-register-toggle{margin-left:0}
  .client-account-panel .admin-head{align-items:flex-start}
 }
+
+/* Acceso: el título de inicio de sesión desaparece tras autenticar. */
+#account-page-intro[hidden]{display:none!important}
+/* Usuarios: tarjetas de personal/invitación y directorio de cuentas separado. */
+.registered-clients-card{margin-top:22px}
+.registered-clients-card .admin-toolbar{gap:18px}
+.registered-clients-search{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap}
+.registered-clients-search input{min-width:220px;max-width:340px;flex:1 1 220px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--panel);color:var(--text)}
+.registered-clients-card .table-scroll{margin-top:16px}
+.registered-clients-card td{word-break:break-word}
+.registered-clients-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:18px}
+.registered-clients-page-buttons{display:flex;gap:10px;align-items:center}
+:root[data-theme="dark"] .registered-clients-search input{background:#131a22;color:#f1f4f6;border-color:#667484}
+@media(max-width:720px){
+ .registered-clients-search{width:100%;justify-content:stretch}
+ .registered-clients-search input{max-width:none;min-width:0;flex-basis:100%}
+ .registered-clients-page-buttons{width:100%}
+ .registered-clients-page-buttons .btn{flex:1}
+}

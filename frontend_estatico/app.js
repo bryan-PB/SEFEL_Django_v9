@@ -26,7 +26,7 @@
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
- let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
+ let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
  function currentServices(){return demo?data.services:liveServices;}
@@ -495,6 +495,8 @@
    }else{logged=false;staffRole='consulta';staffName='';staffEmail='';}
   }
   updateHeaderAccount();
+  $('account-page-intro').hidden=logged;
+  if(!logged||staffRole!=='administrador')registeredClientsLoadId++;
   const isClient=logged&&staffRole==='cliente',isStaff=logged&&!isClient;
   $('login-block').hidden=logged||signupOpen;
   $('client-register-block').hidden=logged||!signupOpen;
@@ -542,6 +544,10 @@
  async function signOut(){
   if(!demo&&sb)await sb.auth.signOut();
   logged=false;passwordFlow=null;signupOpen=false;staffName='';staffEmail='';selectedRequest=null;
+  registeredClientsLoadId++;registeredClientsPage=0;registeredClientsSearch='';
+  $('account-page-intro').hidden=false;
+  $('registered-clients-search').value='';
+  $('registered-clients-body').innerHTML='<tr><td colspan="3">Inicia sesión como administrador para consultar clientes registrados.</td></tr>';
   updateHeaderAccount();
   $('operator-password-panel').hidden=true;
   $('operator-password-form').reset();
@@ -914,7 +920,46 @@
   if(staffRole!=='administrador'&&tab!=='solicitudes')return;
   currentTab=tab;all('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
   for(const item of ['solicitudes','proyectos','correos','servicios','usuarios'])$('tab-'+item).hidden=item!==tab;
-  if(tab==='usuarios')fetchStaff().catch(e=>{$('staff-feedback').textContent=formatError(e);});
+  if(tab==='usuarios'){
+   fetchStaff().catch(e=>{$('staff-feedback').textContent=formatError(e);});
+   fetchRegisteredClients().catch(e=>{$('registered-clients-feedback').textContent=formatError(e);});
+  }
+ }
+ // Solo perfiles de acceso creados como cuenta_cliente; no fichas de cotización.
+ async function fetchRegisteredClients(){
+  const seq=++registeredClientsLoadId;
+  if(!logged||staffRole!=='administrador')return;
+  const body=$('registered-clients-body'),feedback=$('registered-clients-feedback');
+  const prev=$('registered-clients-prev'),next=$('registered-clients-next');
+  prev.disabled=true;next.disabled=true;
+  if(demo){
+   body.innerHTML='<tr><td colspan="3">El listado de cuentas requiere Supabase.</td></tr>';
+   feedback.textContent='';
+   return;
+  }
+  feedback.textContent='Buscando cuentas de clientes…';
+  const pageSize=50;
+  const {data,error}=await sb.rpc('list_registered_clients',{
+   p_search:registeredClientsSearch,p_limit:pageSize+1,p_offset:registeredClientsPage*pageSize
+  });
+  if(seq!==registeredClientsLoadId||!logged||staffRole!=='administrador')return;
+  if(error){
+   feedback.textContent='No se pudieron consultar los clientes registrados: '+error.message;
+   body.innerHTML='<tr><td colspan="3">No se pudo cargar la lista.</td></tr>';
+   return;
+  }
+  const records=Array.isArray(data)?data:[];
+  const visible=records.slice(0,pageSize);
+  const hasMore=records.length>pageSize;
+  body.innerHTML=visible.map(record=>
+   `<tr><td>${escapeHtml(record.nombre||'—')}</td><td>${escapeHtml(record.correo||'—')}</td><td>${escapeHtml(fdate(record.registrado_en))}</td></tr>`
+  ).join('')||'<tr><td colspan="3">No hay cuentas de clientes registradas que coincidan con la búsqueda.</td></tr>';
+  prev.disabled=registeredClientsPage===0;
+  next.disabled=!hasMore;
+  $('registered-clients-page-label').textContent=visible.length
+   ?'Mostrando '+(registeredClientsPage*pageSize+1)+'–'+(registeredClientsPage*pageSize+visible.length)
+   :'Sin resultados';
+  feedback.textContent='Solo cuentas registradas. Las fichas de cotizaciones no aparecen aquí.';
  }
  async function fetchStaff(){
   if(!logged||staffRole!=='administrador')return;
@@ -1135,6 +1180,26 @@
    });
   }
   $('staff-refresh').addEventListener('click',()=>fetchStaff().catch(e=>{$('staff-feedback').textContent=formatError(e);}));
+  $('registered-clients-search-form').addEventListener('submit',event=>{
+   event.preventDefault();
+   if(!logged||staffRole!=='administrador')return;
+   registeredClientsSearch=V.t($('registered-clients-search').value).slice(0,100);
+   registeredClientsPage=0;
+   fetchRegisteredClients().catch(e=>{$('registered-clients-feedback').textContent=formatError(e);});
+  });
+  $('registered-clients-refresh').addEventListener('click',()=>{
+   if(!logged||staffRole!=='administrador')return;
+   registeredClientsSearch=V.t($('registered-clients-search').value).slice(0,100);
+   registeredClientsPage=0;
+   fetchRegisteredClients().catch(e=>{$('registered-clients-feedback').textContent=formatError(e);});
+  });
+  for(const [id,delta] of [['registered-clients-prev',-1],['registered-clients-next',1]]){
+   $(id).addEventListener('click',()=>{
+    if(!logged||staffRole!=='administrador')return;
+    registeredClientsPage=Math.max(0,registeredClientsPage+delta);
+    fetchRegisteredClients().catch(e=>{$('registered-clients-feedback').textContent=formatError(e);});
+   });
+  }
   $('operator-password-form').addEventListener('submit',updateOperatorPassword);
   $('account-change-password').addEventListener('click',openPasswordChange);
   $('client-change-password').addEventListener('click',openPasswordChange);
