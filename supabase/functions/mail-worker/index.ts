@@ -1,9 +1,12 @@
 import {createClient} from 'npm:@supabase/supabase-js@2';
+import {asBase64Url,createMimeMessage,renderNotification} from './template.ts';
 const json=(v:any,s=200)=>new Response(JSON.stringify(v),{status:s,headers:{'content-type':'application/json','cache-control':'no-store'}});
-const base64=(x:string)=>{const bytes=new TextEncoder().encode(x);let bin='';for(const b of bytes)bin+=String.fromCharCode(b);return btoa(bin);};
-const b64url=(x:string)=>base64(x).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 async function token(){const req=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:Deno.env.get('GMAIL_CLIENT_ID')!,client_secret:Deno.env.get('GMAIL_CLIENT_SECRET')!,refresh_token:Deno.env.get('GMAIL_REFRESH_TOKEN')!,grant_type:'refresh_token'})});if(!req.ok)throw Error('OAuth token unavailable');const result=await req.json();if(!result.access_token)throw Error('OAuth token missing');return result.access_token;}
-async function send(token:string,to:string,subject:string,body:string){const from=Deno.env.get('GMAIL_FROM')!;const valid=(v:string)=>/^[^\s@\r\n]+@[^\s@\r\n]+\.[^\s@\r\n]+$/.test(v);if(!valid(from)||!valid(to))throw Error('Email address invalid');const encodedSubject='=?UTF-8?B?'+base64(subject)+'?=';const lines=['From: '+from,'To: '+to,'Subject: '+encodedSubject,'MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',base64(body).match(/.{1,76}/g)?.join('\r\n')||''];const raw=b64url(lines.join('\r\n'));const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({raw})});if(!r.ok){
+async function send(token:string,to:string,subject:string,text:string,html:string){
+ const from=Deno.env.get('GMAIL_FROM')!;
+ const raw=asBase64Url(createMimeMessage({from,to,subject,text,html}));
+ const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({raw})});
+ if(!r.ok){
   // Solo se conserva el código del problema, nunca tokens ni respuesta completa.
   let reason='unknown';
   try{
@@ -47,12 +50,11 @@ Deno.serve(async(req:Request)=>{
  let sent=0,failed=0;
  for(const item of items){
  try{
- const {data:request,error:re}=await sup.from('solicitud').select('folio,comuna,servicio:servicio_id(nombre),cliente:cliente_id(nombre)').eq('id',item.solicitud_id).single();if(re)throw re;
+ const {data:request,error:re}=await sup.from('solicitud').select('folio,comuna,prioridad,urgente,servicio:servicio_id(nombre),cliente:cliente_id(nombre)').eq('id',item.solicitud_id).single();if(re)throw re;
  const folio='SEF-'+String(request.folio).padStart(6,'0');
  const name=request.cliente?.nombre||'cliente',service=request.servicio?.nombre||'Servicio';
- const subj=item.tipo==='urgente'?'[URGENTE] Nueva solicitud '+folio:'SEFEL: solicitud '+folio+' recibida';
- const body=item.tipo==='urgente'?'Nueva solicitud URGENTE en SEFEL.\nFolio: '+folio+'\nServicio: '+service+'\nComuna: '+request.comuna+'\nRevisa la intranet para consultar antecedentes.':'Hola '+name+',\n\nRecibimos tu solicitud de cotización en SEFEL.\nFolio: '+folio+'\nServicio: '+service+'\nComuna: '+request.comuna+'\n\nNuestro equipo evaluará los antecedentes y te contactará por correo. Esta recepción no equivale a una cotización aprobada.';
- const messageId=await send(bearer,item.destinatario,subj,body);
+ const {subject,text,html}=renderNotification({tipo:item.tipo,folio,nombre:name,servicio:service,comuna:request.comuna,prioridad:request.prioridad,urgente:request.urgente});
+ const messageId=await send(bearer,item.destinatario,subject,text,html);
  const {error:ue}=await sup.from('notificacion').update({estado:'enviada',enviada_en:new Date().toISOString(),actualizado_en:new Date().toISOString(),respuesta:'Gmail id '+messageId}).eq('id',item.id);if(ue)throw ue;sent++;
  }catch(err){
  failed++;const attempt=item.intentos||1;
