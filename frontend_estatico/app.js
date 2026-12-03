@@ -80,7 +80,7 @@
   all('[data-delete-service]').forEach(btn=>btn.addEventListener('click',async()=>{
    if(staffRole!=='administrador')return;
    const x=currentServices().find(x=>x.id===btn.dataset.deleteService);if(!x||!x.custom)return;
-   if(!confirmDestructiveAction('el servicio',x.nombre,x.nombre,'Se desactivará en el catálogo público; las cotizaciones anteriores conservarán el servicio asociado.','Desactivar'))return;
+   if(!await confirmDestructiveAction('el servicio',x.nombre,x.nombre,'Se desactivará en el catálogo público; las cotizaciones anteriores conservarán el servicio asociado.','Desactivar'))return;
    if(demo){x.activo=false;persist();}
    else {const {error}=await sb.from('servicio').update({activo:false}).eq('id',x.id);if(error){$('service-feedback').textContent='No se pudo desactivar: '+error.message;return;}await fetchLiveServices();}
    cancelServiceEdit();refreshServiceCatalog();$('service-feedback').textContent='Servicio desactivado. Los registros históricos se conservan.';
@@ -495,18 +495,101 @@
  }
  // Primera confirmación: advertencia; segunda: escritura del identificador exacto.
  // Estas preguntas protegen de clics accidentales. Supabase RLS protege el permiso real.
- function confirmDestructiveAction(kind,label,expected,warning,verb='Eliminar'){
-  if(!window.confirm('¿'+verb+' '+kind+' «'+label+'»?\n\n'+warning+'\n\nEsta acción requiere una segunda confirmación.'))return false;
-  const typed=window.prompt('SEGUNDA CONFIRMACIÓN\n\nPara confirmar la acción sobre '+kind+' «'+label+'», escribe exactamente:\n'+expected+'\n\nPulsa Cancelar para conservarlo.');
-  if(typed===null)return false;
-  if(typed!==expected){message('No coincide la segunda confirmación. No se realizó ninguna acción.');return false;}
-  return true;
+ // Ventanas propias del sitio: ningún dato del formulario se interpreta como HTML.
+ function ensureSefelDialog(){
+  let dialog=document.getElementById('sefel-action-dialog');
+  if(dialog)return dialog;
+  dialog=document.createElement('dialog');
+  dialog.id='sefel-action-dialog';
+  dialog.className='sefel-dialog';
+  dialog.setAttribute('aria-labelledby','sefel-dialog-title');
+  dialog.setAttribute('aria-describedby','sefel-dialog-message');
+  dialog.innerHTML='<form class="sefel-dialog-form"><div class="sefel-dialog-header"><span class="sefel-dialog-mark" aria-hidden="true">!</span><div><p id="sefel-dialog-step" class="sefel-dialog-step"></p><h2 id="sefel-dialog-title"></h2></div></div><p id="sefel-dialog-message" class="sefel-dialog-message"></p><div id="sefel-dialog-verify" class="sefel-dialog-verify" hidden><label for="sefel-dialog-input">Escribe exactamente el texto indicado para confirmar:</label><strong id="sefel-dialog-expected"></strong><input id="sefel-dialog-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="sefel-dialog-expected sefel-dialog-error"><p id="sefel-dialog-error" role="status" aria-live="polite"></p></div><div class="sefel-dialog-actions"><button class="btn btn-secondary" id="sefel-dialog-cancel" type="button">Cancelar</button><button class="btn btn-primary" id="sefel-dialog-confirm" type="submit">Continuar</button></div></form>';
+  document.body.appendChild(dialog);
+  return dialog;
+ }
+ function showSefelDialog({title,message:body,expected=null,actionLabel='Confirmar',kind='danger',notice=false}){
+  const dialog=ensureSefelDialog();
+  if(dialog.open)return Promise.resolve(false);
+  const form=dialog.querySelector('form');
+  const heading=dialog.querySelector('#sefel-dialog-title');
+  const messageNode=dialog.querySelector('#sefel-dialog-message');
+  const step=dialog.querySelector('#sefel-dialog-step');
+  const verify=dialog.querySelector('#sefel-dialog-verify');
+  const expectedText=dialog.querySelector('#sefel-dialog-expected');
+  const input=dialog.querySelector('#sefel-dialog-input');
+  const error=dialog.querySelector('#sefel-dialog-error');
+  const cancel=dialog.querySelector('#sefel-dialog-cancel');
+  const confirm=dialog.querySelector('#sefel-dialog-confirm');
+  const previous=document.activeElement;
+  let stage=1,settled=false;
+  const double=typeof expected==='string'&&expected.length>0;
+  dialog.dataset.kind=kind;
+  heading.textContent=title;
+  messageNode.textContent=body;
+  step.textContent=notice?'AVISO DE SEFEL':double?'PASO 1 DE 2 · CONFIRMACIÓN':'CONFIRMACIÓN DE SEGURIDAD';
+  verify.hidden=true;
+  expectedText.textContent=expected||'';
+  input.value='';
+  error.textContent='';
+  cancel.hidden=notice;
+  confirm.textContent=notice?'Aceptar':double?'Continuar':actionLabel;
+  confirm.disabled=false;
+  return new Promise(resolve=>{
+   function finish(accepted){
+    if(settled)return;
+    settled=true;
+    form.removeEventListener('submit',onSubmit);
+    cancel.removeEventListener('click',onCancel);
+    input.removeEventListener('input',onInput);
+    dialog.removeEventListener('close',onClose);
+    if(dialog.open)dialog.close();
+    if(previous&&previous.isConnected&&typeof previous.focus==='function')previous.focus();
+    resolve(accepted);
+   }
+   function onCancel(){finish(false);}
+   function onClose(){finish(false);}
+   function onInput(){
+    confirm.disabled=input.value!==expected;
+    error.textContent=input.value&&input.value!==expected?'El texto todavía no coincide.':'';
+   }
+   function onSubmit(event){
+    event.preventDefault();
+    if(double&&stage===1){
+     stage=2;
+     step.textContent='PASO 2 DE 2 · VERIFICACIÓN FINAL';
+     heading.textContent='Confirma esta acción';
+     messageNode.textContent='Por seguridad, verifica el dato antes de ejecutar la acción. Puedes cancelar sin modificar nada.';
+     verify.hidden=false;
+     confirm.textContent=actionLabel;
+     confirm.disabled=true;
+     input.focus();
+     return;
+    }
+    if(double&&input.value!==expected)return;
+    finish(true);
+   }
+   form.addEventListener('submit',onSubmit);
+   cancel.addEventListener('click',onCancel);
+   input.addEventListener('input',onInput);
+   dialog.addEventListener('close',onClose);
+   dialog.showModal();
+   (notice?confirm:cancel).focus();
+  });
+ }
+ async function confirmDestructiveAction(kind,label,expected,warning,verb='Eliminar'){
+  return showSefelDialog({
+   title:'¿'+verb+' '+kind+' «'+label+'»?',
+   message:warning+(verb==='Eliminar'?' La eliminación es definitiva y no se puede deshacer.':''),
+   expected,actionLabel:verb==='Eliminar'?'Eliminar definitivamente':'Desactivar',
+   kind:'danger'
+  });
  }
  async function deleteRequest(id){
   const r=requests.find(x=>x.id===id);
   if(!logged||staffRole!=='administrador'||!r)throw Error('Solo el administrador puede eliminar solicitudes.');
   const code=folio(r.folio);
-  if(!confirmDestructiveAction('la solicitud',code,code,'Se eliminarán sus adjuntos, historial y registros de notificaciones vinculados.'))return;
+  if(!await confirmDestructiveAction('la solicitud',code,code,'Se eliminarán sus adjuntos, historial y registros de notificaciones vinculados.'))return;
   const btn=$('detail-delete-request');if(btn)btn.disabled=true;
   try{
    let warning='';
@@ -543,7 +626,7 @@
  async function deleteProject(id){
   if(staffRole!=='administrador')return;
   const p=projects.find(p=>p.id===id);if(!p)return;
-  if(!confirmDestructiveAction('el proyecto',p.nombre,p.nombre,'Se perderán fotografías, documentos y códigos de acceso de este proyecto.'))return;
+  if(!await confirmDestructiveAction('el proyecto',p.nombre,p.nombre,'Se perderán fotografías, documentos y códigos de acceso de este proyecto.'))return;
   if(demo){
    data.projects=data.projects.filter(x=>x.id!==id);
    data.assets=data.assets.filter(x=>x.proyecto_id!==id);
@@ -695,8 +778,8 @@
   all('[data-toggle-user]').forEach(button=>button.addEventListener('click',async()=>{
    const u=staffRecords.find(x=>x.id===button.dataset.toggleUser);
    if(!u||u.rol!=='operador')return;
-    if(u.activo){if(!confirmDestructiveAction('el acceso del operador',u.nombre,u.correo,'Se desactivará su acceso a la intranet hasta que lo habilites nuevamente.','Desactivar'))return;}
-    else if(!window.confirm('¿Activar a '+u.nombre+'?'))return;
+    if(u.activo){if(!await confirmDestructiveAction('el acceso del operador',u.nombre,u.correo,'Se desactivará su acceso a la intranet hasta que lo habilites nuevamente.','Desactivar'))return;}
+    else if(!await showSefelDialog({title:'¿Activar al operador «'+u.nombre+'»?',message:'Se permitirá nuevamente su acceso autorizado a la intranet.',actionLabel:'Activar acceso',kind:'info'}))return;
    button.disabled=true;
    try{
     await invokeFunction('staff-management',{action:'set_active',id:u.id,activo:!u.activo});
@@ -794,7 +877,7 @@
   $('req-region').addEventListener('change',populateComunas);
   $('project-region').addEventListener('change',populateProjectComunas);
   $('service-cancel-edit').addEventListener('click',()=>{cancelServiceEdit();$('service-feedback').textContent='Edición cancelada.';});
-  $('reset-demo-data').addEventListener('click',()=>{if(!demo||staffRole!=='administrador')return;if(!confirmDestructiveAction('los datos de demostración','local','BORRAR DEMO','Se perderán las solicitudes, proyectos y servicios de la demostración LOCAL. Supabase no se modificará.'))return;localStorage.removeItem(dbVersion);location.reload();});
+  $('reset-demo-data').addEventListener('click',async()=>{if(!demo||staffRole!=='administrador')return;if(!await confirmDestructiveAction('los datos de demostración','local','BORRAR DEMO','Se perderán las solicitudes, proyectos y servicios de la demostración LOCAL. Supabase no se modificará.'))return;localStorage.removeItem(dbVersion);location.reload();});
   $('service-add-form').addEventListener('submit',addService);
   $('copy-folio').addEventListener('click',()=>navigator.clipboard?.writeText($('confirmation-folio').textContent).catch(()=>{}));
   $('request-form').addEventListener('reset',()=>setTimeout(()=>{formErrors({});$('file-list').innerHTML='';$('corporate-fields').hidden=true;populateComunas();},0));
@@ -802,7 +885,7 @@
   $('login-form').addEventListener('submit',signIn);
   $('login-recovery').addEventListener('click',()=>requestPasswordRecovery());
   $('demo-login').addEventListener('click',()=>{logged=true;staffRole=$('demo-role-select').value;displayAuth().catch(e=>message(formatError(e)));});
-  $('logout').addEventListener('click',()=>{if(!window.confirm('¿Seguro que deseas cerrar sesión en SEFEL?'))return;signOut().catch(e=>message(formatError(e)));});
+  $('logout').addEventListener('click',async()=>{const approved=await showSefelDialog({title:'¿Cerrar sesión?',message:'Vas a salir de la intranet de SEFEL. Para volver a ingresar necesitarás tu correo y contraseña.',actionLabel:'Cerrar sesión',kind:'info'});if(!approved)return;try{await signOut();await showSefelDialog({title:'Sesión cerrada',message:'Tu sesión en SEFEL se cerró correctamente.',actionLabel:'Aceptar',kind:'success',notice:true});}catch(e){message(formatError(e));}});
   $('staff-invite-form').addEventListener('submit',inviteStaff);
   for(const [id,field] of [['staff-name','nombre'],['staff-email','correo']]){
    $(id).addEventListener('blur',()=>validateStaffField(field));
@@ -827,7 +910,7 @@
   document.querySelector('.demo-cleanup').hidden=!demo;
   $('login-recovery-panel').hidden=demo;
   if(demo){$('environment-banner').textContent='VISTA PREVIA V10.1 · Duplicados y archivos comprobados · Sin Supabase ni correos reales.';$('demo-login').hidden=false;$('demo-roles').hidden=false;}
-  else{const connected=initSupabase();$('environment-banner').textContent=connected?'SEFEL · Entorno conectado a Supabase':'CONFIGURACIÓN INCOMPLETA — Supabase no está conectado';if(connected){setupTurnstile();fetchLiveServices().catch(e=>console.warn('Servicios',e));}}
+  else{const connected=initSupabase();$('environment-banner').textContent=connected?'':'CONFIGURACIÓN INCOMPLETA — Supabase no está conectado';if(connected){setupTurnstile();fetchLiveServices().catch(e=>console.warn('Servicios',e));}}
   refreshServiceCatalog();
   initCommunes().catch(e=>message('Catálogo de comunas: '+formatError(e)));
   refreshPublic().catch(e=>message(formatError(e)));
