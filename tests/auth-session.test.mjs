@@ -14,7 +14,8 @@ function authHarness(hash){
  let listener;
  const context={
   cfg:{supabaseUrl:'https://example.supabase.co',publishableKey:'sb_publishable_test'},
-  location:{hash},URLSearchParams,sb:null,passwordRecovery:false,
+  location:{hash,pathname:'/',search:''},URLSearchParams,sb:null,passwordRecovery:false,
+  history:{state:null,replaceState:(_state,_unused,url)=>{calls.push('normalizar');context.location.hash=url.slice(url.indexOf('#'));}},
   setTimeout:fn=>scheduled.push(fn),
   displayAuth:()=>{calls.push('render');return Promise.resolve();},
   showView:name=>calls.push('view:'+name),
@@ -52,4 +53,26 @@ test('Cerrar sesión actualiza el formulario sin navegar desde la web pública',
  const app=authHarness('#inicio');
  app.emit('SIGNED_OUT',null);
  assert.deepEqual(app.calls,['render']);
+});
+
+test('Corrige el fragmento doble de recuperación antes de iniciar Supabase',()=>{
+ const app=authHarness('#admin#access_token=test-token&refresh_token=test-refresh&type=recovery');
+ assert.equal(app.context.location.hash,'#access_token=test-token&refresh_token=test-refresh&type=recovery');
+ app.emit('PASSWORD_RECOVERY',{user:{id:'test'}});
+ assert.equal(app.context.passwordRecovery,true);
+ assert.deepEqual(app.calls,['normalizar','view:admin','render']);
+});
+test('Corrige el fragmento doble de invitación y carga el panel de operador',()=>{
+ const app=authHarness('#admin#access_token=test-token&refresh_token=test-refresh&type=invite');
+ assert.equal(app.context.location.hash,'#access_token=test-token&refresh_token=test-refresh&type=invite');
+ app.emit('SIGNED_IN',{user:{id:'test'}});
+ assert.deepEqual(app.calls,['normalizar','view:admin','render']);
+});
+test('No modifica las rutas ni los enlaces válidos',()=>{
+ const login=authHarness('#admin');
+ assert.equal(login.context.location.hash,'#admin');
+ assert.deepEqual(login.calls,[]);
+ const recovery=authHarness('#access_token=test-token&type=recovery');
+ assert.equal(recovery.context.location.hash,'#access_token=test-token&type=recovery');
+ assert.deepEqual(recovery.calls,[]);
 });
