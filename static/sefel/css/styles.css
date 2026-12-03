@@ -118,3 +118,41 @@ nav .nav-cta{font-size:.81rem;padding-left:12px;padding-right:12px}
 #operator-password-panel{margin-top:20px}
 #staff-feedback{min-height:1.2em}
 @media(max-width:800px){#tab-usuarios .two-panels{grid-template-columns:1fr}}
+
+
+/* Confirmaciones propias de SEFEL: accesibles, consistentes y adaptadas a móvil. */
+.sefel-dialog{
+ width:min(470px,calc(100% - 28px));max-width:470px;max-height:min(90dvh,750px);
+ border:1px solid #dedede;border-radius:18px;padding:0;margin:auto;
+ background:#fff;color:var(--text);box-shadow:0 24px 90px rgba(0,0,0,.28);
+ overflow:auto
+}
+.sefel-dialog::backdrop{background:rgba(18,18,18,.66);backdrop-filter:blur(3px)}
+.sefel-dialog-form{padding:30px}
+.sefel-dialog-header{display:flex;align-items:flex-start;gap:15px;margin-bottom:16px}
+.sefel-dialog-mark{flex:0 0 45px;width:45px;height:45px;border-radius:12px;display:grid;place-items:center;background:#fff0ee;color:#b42318;font-size:24px;font-weight:850}
+.sefel-dialog[data-kind="info"] .sefel-dialog-mark{background:#f1f1f1;color:#292929}
+.sefel-dialog[data-kind="success"] .sefel-dialog-mark{background:#e7f5eb;color:#17643e}
+.sefel-dialog-step{margin:2px 0 5px;color:#b42318;font-size:.7rem;letter-spacing:.1em;font-weight:850}
+.sefel-dialog[data-kind="info"] .sefel-dialog-step{color:#626262}
+.sefel-dialog[data-kind="success"] .sefel-dialog-step{color:#17643e}
+.sefel-dialog h2{font-size:1.36rem;line-height:1.33;margin:0;color:#171717;letter-spacing:-.02em}
+.sefel-dialog-message{color:#4b4b4b;font-size:.95rem;margin:0 0 23px;line-height:1.65;overflow-wrap:anywhere}
+.sefel-dialog-verify{background:#fafafa;border:1px solid #e1e1e1;border-radius:10px;padding:17px;margin:0 0 20px}
+.sefel-dialog-verify label{display:block;color:#414141;font-size:.85rem;font-weight:650;margin-bottom:10px}
+.sefel-dialog-verify strong{display:block;color:#a61d1d;font-size:1rem;margin-bottom:11px;overflow-wrap:anywhere}
+.sefel-dialog-verify input{width:100%;min-height:44px;padding:10px 12px;border:1.5px solid #919191;border-radius:8px;background:#fff;color:#171717}
+.sefel-dialog-verify input:focus-visible{outline:3px solid #c62828;outline-offset:2px}
+.sefel-dialog-error{color:#b42318;font-size:.79rem;margin:8px 0 0;min-height:1em}
+.sefel-dialog-actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.sefel-dialog-actions .btn{min-width:116px}
+.sefel-dialog[data-kind="success"] .sefel-dialog-actions .btn-primary{background:#17643e}
+.sefel-dialog [hidden]{display:none!important}
+@media(max-width:520px){
+ .sefel-dialog-form{padding:23px 19px}
+ .sefel-dialog-header{gap:11px}
+ .sefel-dialog-mark{flex-basis:40px;width:40px;height:40px}
+ .sefel-dialog h2{font-size:1.2rem}
+ .sefel-dialog-actions{flex-direction:column-reverse}
+ .sefel-dialog-actions .btn{width:100%}
+}
