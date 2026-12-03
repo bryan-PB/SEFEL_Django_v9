@@ -497,7 +497,7 @@
   const {error}=await sb.auth.signInWithPassword({email:e,password:p});
   if(error){$('login-error').textContent='Correo o contraseña incorrectos.';return;}
   await displayAuth();
-  if(!logged){await sb.auth.signOut();$('login-error').textContent='Esta cuenta no tiene autorización para ingresar a la intranet.';}
+  if(!logged){await sb.auth.signOut();$('login-error').textContent='No se encontró una cuenta de SEFEL activa para este correo.';}
  }
  async function requestPasswordRecovery(){
   if(demo||!sb)return;
@@ -515,13 +515,13 @@
  }
  async function signOut(){
   if(!demo&&sb)await sb.auth.signOut();
-  logged=false;passwordFlow=null;staffName='';staffEmail='';selectedRequest=null;
+  logged=false;passwordFlow=null;signupOpen=false;staffName='';staffEmail='';selectedRequest=null;
   updateHeaderAccount();
   $('operator-password-panel').hidden=true;
   $('operator-password-form').reset();
   $('operator-password-feedback').textContent='';
   $('request-detail').hidden=true;
-  $('admin-block').hidden=true;$('login-block').hidden=false;$('login-pass').value='';
+  $('admin-block').hidden=true;$('client-block').hidden=true;$('client-register-block').hidden=true;$('login-block').hidden=false;$('login-pass').value='';
  }
  async function refreshDashboard(){
   if(!logged)return;
@@ -1077,9 +1077,12 @@
   $('request-form').addEventListener('reset',()=>setTimeout(()=>{formErrors({});$('file-list').innerHTML='';$('corporate-fields').hidden=true;populateComunas();},0));
   $('folder-form').addEventListener('submit',handleFolder);
   $('login-form').addEventListener('submit',signIn);
+  $('login-register-toggle').addEventListener('click',()=>showClientRegistration(true));
+  $('client-register-back').addEventListener('click',()=>showClientRegistration(false));
+  $('client-register-form').addEventListener('submit',registerClient);
   $('login-recovery').addEventListener('click',()=>requestPasswordRecovery());
   $('demo-login').addEventListener('click',()=>{logged=true;staffRole=$('demo-role-select').value;displayAuth().catch(e=>message(formatError(e)));});
-  $('logout').addEventListener('click',async()=>{const approved=await showSefelDialog({title:'¿Cerrar sesión?',message:'Vas a salir de la intranet de SEFEL. Para volver a ingresar necesitarás tu correo y contraseña.',actionLabel:'Cerrar sesión',kind:'info'});if(!approved)return;try{await signOut();await showSefelDialog({title:'Sesión cerrada',message:'Tu sesión en SEFEL se cerró correctamente.',actionLabel:'Aceptar',kind:'success',notice:true});}catch(e){message(formatError(e));}});
+  for(const id of ['logout','client-logout'])$(id).addEventListener('click',async()=>{const approved=await showSefelDialog({title:'¿Cerrar sesión?',message:'Vas a salir de tu cuenta SEFEL. Para volver a ingresar necesitarás tu correo y contraseña.',actionLabel:'Cerrar sesión',kind:'info'});if(!approved)return;try{await signOut();await showSefelDialog({title:'Sesión cerrada',message:'Tu sesión en SEFEL se cerró correctamente.',actionLabel:'Aceptar',kind:'success',notice:true});}catch(e){message(formatError(e));}});
   $('staff-invite-form').addEventListener('submit',inviteStaff);
   for(const [id,field] of [['staff-name','nombre'],['staff-email','correo']]){
    $(id).addEventListener('blur',()=>validateStaffField(field));
@@ -1090,6 +1093,7 @@
   $('staff-refresh').addEventListener('click',()=>fetchStaff().catch(e=>{$('staff-feedback').textContent=formatError(e);}));
   $('operator-password-form').addEventListener('submit',updateOperatorPassword);
   $('account-change-password').addEventListener('click',openPasswordChange);
+  $('client-change-password').addEventListener('click',openPasswordChange);
   $('account-password-cancel').addEventListener('click',cancelPasswordChange);
   $('status-filter').addEventListener('change',e=>{currentFilter=e.target.value;renderRequests();});
   $('request-search').addEventListener('input',e=>{currentSearch=e.target.value.trim().toLowerCase();renderRequests();});
@@ -1106,6 +1110,7 @@
   attachEvents();
   document.querySelector('.demo-cleanup').hidden=!demo;
   $('login-recovery-panel').hidden=demo;
+  $('login-register-toggle').hidden=demo;
   if(demo){$('environment-banner').textContent='VISTA PREVIA V10.1 · Duplicados y archivos comprobados · Sin Supabase ni correos reales.';$('demo-login').hidden=false;$('demo-roles').hidden=false;}
   else{const connected=initSupabase();$('environment-banner').textContent=connected?'':'CONFIGURACIÓN INCOMPLETA — Supabase no está conectado';if(connected){setupTurnstile();fetchLiveServices().catch(e=>console.warn('Servicios',e));}}
   refreshServiceCatalog();
