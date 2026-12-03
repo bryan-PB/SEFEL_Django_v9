@@ -342,13 +342,18 @@
  function initSupabase(){
   const ok=typeof window.supabase?.createClient==='function'&&cfg.supabaseUrl&&cfg.publishableKey;
   if(!ok){message('Para usar el modo live configura la URL y la clave pública de Supabase, y sirve el sitio con conexión a Internet.','error');return false;}
+  // Capturamos el enlace antes de que Supabase limpie los tokens de la URL.
+  const authParams=new URLSearchParams(location.hash.slice(1));
+  const fromEmailLink=authParams.has('access_token')||authParams.has('refresh_token')||['invite','recovery'].includes(authParams.get('type'));
   sb=window.supabase.createClient(cfg.supabaseUrl,cfg.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
-  sb.auth.onAuthStateChange(event=>{
-   if(event==='PASSWORD_RECOVERY'){
-    passwordRecovery=true;
-    // Posponer la navegación hasta después de que Supabase complete el evento.
-    setTimeout(()=>showView('admin'),0);
-   }
+  sb.auth.onAuthStateChange((event,session)=>{
+   if(event==='PASSWORD_RECOVERY')passwordRecovery=true;
+   if(!['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT','PASSWORD_RECOVERY'].includes(event))return;
+   // Las llamadas de Auth deben ejecutarse fuera del callback para evitar bloqueos.
+   setTimeout(()=>{
+    if(session&&(fromEmailLink||event==='PASSWORD_RECOVERY'))showView('admin');
+    displayAuth().catch(e=>message('No se pudo cargar la sesión de la intranet: '+formatError(e)));
+   },0);
   });
   return true;
  }
