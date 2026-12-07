@@ -23,6 +23,12 @@ Archivos:
 - supabase/functions/submit-request/index.ts (ENABLE_QUOTE_RECEIPTS debe ser true)
 - tests/quote-recovery.test.mjs
 
+## 1.1 Recuperación y OTP en una transacción
+
+Se corrigió un riesgo en el flujo anterior: el código del correo se consumía antes del guardado. Ahora la RPC privada `sefel_quote_request_verified_once` registra un intento OTP **y** crea la cotización en la misma transacción. Si falla el guardado, PostgreSQL revierte el consumo y la cuota. La repetición con un recibo válido devuelve el folio anterior.
+
+La nueva ruta solo estará disponible con `ENABLE_QUOTE_EMAIL_OTP=true` y `ENABLE_QUOTE_RECEIPTS=true` simultáneamente, después de desplegar y probar las RPC en staging.
+
 ## 2. Identidad original por solicitud
 
 Se confirmó mediante inspección del código SQL productivo que **create_request_v4** realizaba `ON CONFLICT(correo) DO UPDATE SET nombre, telefono, empresa_id`. Un nuevo visitante podía actualizar la ficha compartida `cliente` y hacer que antiguas solicitudes presentaran datos de contacto posteriores.
