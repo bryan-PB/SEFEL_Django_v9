@@ -139,3 +139,14 @@ test('bucket adjuntos sigue privado y admite Word sin ampliar límites',()=>{
  for(const mime of ['image/jpeg','image/png','application/pdf'])
    assert.ok(block.includes(mime),mime);
 });
+
+
+test('reintentos del mismo formulario conservan UUID y evita duplicar PK en servidor',()=>{
+ const app=readFileSync(new URL('../frontend_estatico/app.js',import.meta.url),'utf8');
+ const backend=readFileSync(new URL('../supabase/functions/submit-request/index.ts',import.meta.url),'utf8');
+ assert.match(app,/quoteRequestId=crypto\.randomUUID\(\)/);
+ assert.match(app,/body\.set\('submission_id',quoteRequestId\)/);
+ assert.match(backend,/const suppliedId=String\(form\.get\('submission_id'\)\|\|''\)/);
+ assert.match(backend,/const id=suppliedId\|\|crypto\.randomUUID\(\)/);
+ assert.match(backend,/validChallengeId\(suppliedId\)/);
+});
