@@ -110,3 +110,32 @@ test('Edge exige administrador activo, evita borrar cuentas de cliente y valida 
  assert.match(code,/typeof body\.activo!=='boolean'/);
  assert.match(code,/update\(\{activo:body\.activo\}\).*?\.select\('id,activo'\)\.maybeSingle\(\)/s);
 });
+
+
+test('no concede perfil a un usuario preexistente aunque Auth lo devuelva con éxito',async()=>{
+ const prior=new Date(now-2*60*60*1000).toISOString();
+ const t=fakeActions({
+  invite:async()=>({user:{...account(),created_at:prior},error:null})
+ });
+ assert.equal((await t.run()).kind,'manual_review');
+ assert.equal(t.calls.insert,0);
+ assert.equal(t.calls.delete,0);
+});
+
+test('no concede perfil si Auth no confirma una invitación reciente',async()=>{
+ const t=fakeActions({
+  invite:async()=>({user:{...account(),invited_at:null},error:null})
+ });
+ assert.equal((await t.run()).kind,'manual_review');
+ assert.equal(t.calls.insert,0);
+ assert.equal(t.calls.delete,0);
+});
+
+test('errores de JSON y dominios no autorizados se rechazan explícitamente',()=>{
+ const code=readFileSync(new URL('../supabase/functions/staff-management/index.ts',import.meta.url),'utf8');
+ assert.match(code,/Solicitud JSON inválida/);
+ assert.match(code,/if\(raw\.length>8192\)/);
+ assert.match(code,/if\(!allowed\.has\(origin\)\)/);
+ assert.match(code,/redirectTo=origin==='https:\/\/bryan-pb\.github\.io'/);
+ assert.doesNotMatch(code,/if\(!allowed\.includes\('https:\/\/sefel-django-v9\.netlify\.app'\)\)/);
+});
