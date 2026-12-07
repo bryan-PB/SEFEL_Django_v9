@@ -4,14 +4,14 @@ import {readFileSync} from 'node:fs';
 import {keyedHash} from '../supabase/functions/_shared/core.ts';
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 
-test('HMAC de recibo depende de UUID, secreto efímero y correo',async()=>{
+test('HMAC de recibo depende de UUID, secreto efímero y datos originales',async()=>{
  const secret='prueba-sin-valor-productivo-access-hash-secret';
  const id='a1659bf2-b422-4f6a-8a1e-16c77cc1e86b';
  const proofA='0'.repeat(64),proofB='f'.repeat(64);
- const hash=(proof,email)=>keyedHash(secret,'sefel-quote-receipt:'+id+':'+proof+':'+email);
- assert.equal((await hash(proofA,'a@example.test')).length,64);
+ const hash=(proof,nombre)=>keyedHash(secret,'sefel-quote-receipt:'+id+':'+proof+':'+JSON.stringify({nombre}));
+ assert.equal((await hash(proofA,'María')).length,64);
  assert.notEqual(await hash(proofA,'a@example.test'),await hash(proofB,'a@example.test'));
- assert.notEqual(await hash(proofA,'a@example.test'),await hash(proofA,'b@example.test'));
+ assert.notEqual(await hash(proofA,'a@example.test'),await hash(proofA,'Pedro'));
 });
 test('el navegador genera prueba aleatoria de 256 bits y no la cambia al reintentar',()=>{
  const app=read('frontend_estatico/app.js');
@@ -28,6 +28,9 @@ test('la Edge solo devuelve recibo si coinciden UUID y prueba privada',()=>{
  assert.match(submit,/\/\^\[a-f0-9\]\{64\}\$\/\.test\(suppliedProof\)/);
  assert.match(submit,/sefel_quote_receipt_lookup/);
  assert.match(submit,/sefel-quote-receipt:/);
+ assert.match(submit,/const requestManifest=JSON\.stringify/);
+ assert.match(submit,/files:form\.getAll\('archivos'\)/);
+ assert.match(submit,/suppliedProof\+':'\+requestManifest/);
  assert.match(submit,/p_id:id,p_proof_hash:proofHash/);
  assert.match(submit,/if\(existing\?\.folio&&existing\?\.id===id\)/);
  const lookup=submit.indexOf('sefel_quote_receipt_lookup');
