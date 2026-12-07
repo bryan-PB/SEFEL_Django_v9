@@ -50,9 +50,30 @@ Deno.serve(async(req:Request)=>{
  let sent=0,failed=0;
  for(const item of items){
  try{
- const {data:request,error:re}=await sup.from('solicitud').select('folio,comuna,prioridad,urgente,servicio:servicio_id(nombre),cliente:cliente_id(nombre)').eq('id',item.solicitud_id).single();if(re)throw re;
+ // La instantánea se activa SOLO después de instalar sus columnas en solicitud.
+ // Mientras tanto la consulta mantiene compatibilidad con la base publicada.
+ const fields=Deno.env.get('ENABLE_QUOTE_CONTACT_SNAPSHOTS')==='true'
+  ? 'folio,comuna,prioridad,urgente,contacto_nombre,servicio:servicio_id(nombre),cliente:cliente_id(nombre)'
+  : 'folio,comuna,prioridad,urgente,servicio:servicio_id(nombre),cliente:cliente_id(nombre)';
+ const {data:rawRequest,error:re}=await sup.from('solicitud')
+  .select(fields).eq('id',item.solicitud_id).single();
+ if(re)throw re;
+ if(!rawRequest)throw new Error('No se encontró la solicitud del correo.');
+ // El selector condicional no tiene un literal único para inferencia en PostgREST.
+ // Tipar los campos esperados sin asumir que la instantánea ya está migrada.
+ const request=rawRequest as unknown as {
+  folio:number;comuna:string;prioridad:string;urgente:boolean;
+  contacto_nombre?:string|null;
+  cliente:{nombre?:string}|null;
+  servicio:{nombre?:string}|null;
+ };
  const folio='SEF-'+String(request.folio).padStart(6,'0');
- const name=request.cliente?.nombre||'cliente',service=request.servicio?.nombre||'Servicio';
+ // Las relaciones many-to-one regresan un objeto; tipar explícitamente la forma
+ // tras la consulta para que Deno no infiera erróneamente arreglos.
+ const contact=request.cliente as unknown as {nombre?:string}|null;
+ const selectedService=request.servicio as unknown as {nombre?:string}|null;
+ const name=request.contacto_nombre||contact?.nombre||'cliente';
+ const service=selectedService?.nombre||'Servicio';
  const {subject,text,html}=renderNotification({tipo:item.tipo,folio,nombre:name,servicio:service,comuna:request.comuna,prioridad:request.prioridad,urgente:request.urgente});
  const messageId=await send(bearer,item.destinatario,subject,text,html);
  const {error:ue}=await sup.from('notificacion').update({estado:'enviada',enviada_en:new Date().toISOString(),actualizado_en:new Date().toISOString(),respuesta:'Gmail id '+messageId}).eq('id',item.id);if(ue)throw ue;sent++;

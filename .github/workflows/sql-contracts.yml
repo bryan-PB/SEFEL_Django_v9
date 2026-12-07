@@ -1,0 +1,71 @@
+name: SEFEL SQL Contracts
+on:
+  pull_request:
+    paths:
+      - 'docs/sql/**'
+      - 'supabase/migrations/**'
+      - 'tests/sql/**'
+      - '.github/workflows/sql-contracts.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-contracts:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sefel_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sefel_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 8
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: sefel_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar cliente PostgreSQL
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y postgresql-client
+          fi
+      - name: Construir base SEFEL de pruebas
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/fixtures.sql
+      - name: Aplicar SQL DOCX y contactos
+        run: psql -v ON_ERROR_STOP=1 -f docs/sql/activar_adjuntos_docx_staging.sql
+      - name: Simular tabla OTP antigua con intentos existentes
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/otp-legacy-fixture.sql
+      - name: Aplicar SQL OTP privado
+        run: psql -v ON_ERROR_STOP=1 -f docs/sql/email_verificacion_cotizaciones_staging.sql
+      - name: Aplicar SQL recibos de cotización
+        run: psql -v ON_ERROR_STOP=1 -f docs/sql/recuperacion_cotizacion_staging.sql
+      - name: Instalar migración V2 idéntica a la aplicada en producción
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207225846_sefel_client_directory_v2_admin_only.sql
+      - name: Probar directorio de clientes pendiente y confirmado sin acceso externo
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/client-directory-v2.sql
+      - name: Comprobar instalación SQL repetida sin perder datos
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/sql/email_verificacion_cotizaciones_staging.sql
+          psql -v ON_ERROR_STOP=1 -f docs/sql/recuperacion_cotizacion_staging.sql
+          psql -v ON_ERROR_STOP=1 -f docs/sql/listado_clientes_v2_por_revisar.sql
+      - name: Comprobar conservación de desafíos OTP previos
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/otp-upgrade.test.sql
+      - name: Ejecutar contratos SQL completos
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/contracts.sql
+      - name: Verificar envíos concurrentes e idempotencia
+        run: bash tests/sql/concurrency.sh
+      - name: Verificar revocación de operadores, administradores y clientes
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/staff-access.sql
