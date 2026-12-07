@@ -26,7 +26,7 @@
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
- let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0,staffAccessEpoch=0,staffRecheckInFlight=false,lastStaffRecheck=0,lastConfirmationResendAt=0,authViewCheckId=0; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
+ let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0,staffAccessEpoch=0,staffRecheckInFlight=false,lastStaffRecheck=0,lastConfirmationResendAt=0,authViewCheckId=0,quoteSubmissionInFlight=false; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
  function currentServices(){return demo?data.services:liveServices;}
@@ -335,9 +335,21 @@
   $('file-list').innerHTML=files.map(f=>`<li>${escapeHtml(f.name)} — ${(f.size/1048576).toFixed(2)} MB</li>`).join('');
  }
  async function handleSubmit(event){
-  event.preventDefault();clearMessage('form-result');
+  event.preventDefault();
+  // Evitar dos envíos simultáneos, incluso si una pulsación llega antes
+  // de que el navegador aplique el estado disabled al botón.
+  if(quoteSubmissionInFlight)return;
+  clearMessage('form-result');
   const values=getFormValues(),files=[...$('req-files').files],errors=validateClient(values,files);
   const needsEmailOtp=!demo&&cfg.quoteEmailVerification===true;
+  if(needsEmailOtp&&quoteEmailChallenge?.email===values.correo&&
+     (!Number.isFinite(quoteEmailChallenge.expiresAt)||Date.now()>=quoteEmailChallenge.expiresAt)){
+   quoteEmailChallenge=null;
+   $('request-email-verification').hidden=true;
+   $('req-email-otp').value='';
+   message('El código venció. Completa otra vez la verificación anti-bots y solicita uno nuevo. Tus datos se conservaron.','error','form-result');
+   return;
+  }
   if(needsEmailOtp&&quoteEmailChallenge?.email===values.correo &&
      !/^\d{6}$/.test($('req-email-otp').value.trim())){
     errors.email_otp_code='Introduce los seis dígitos recibidos por correo.';
@@ -352,6 +364,7 @@
    return;
   }
   const button=$('request-submit');
+  quoteSubmissionInFlight=true;
   button.disabled=true;
   button.textContent=needsEmailOtp&&!quoteEmailChallenge?'Solicitando código...':'Guardando solicitud...';
   try{
@@ -366,7 +379,11 @@
     });
     if(!/^[a-f0-9-]{36}$/i.test(result?.challenge_id||''))
      throw new Error('No se pudo iniciar la verificación de correo.');
-    quoteEmailChallenge={id:result.challenge_id,email:values.correo};
+    const seconds=Number(result.expires_in);
+    quoteEmailChallenge={
+     id:result.challenge_id,email:values.correo,
+     expiresAt:Date.now()+(Number.isFinite(seconds)&&seconds>0?Math.min(seconds,600):600)*1000
+    };
     $('request-email-verification').hidden=false;
     $('req-email-otp').value='';
     message('Solicitamos un código para tu correo. Escríbelo y completa otra vez la verificación anti-bots para registrar la solicitud.','info','form-result');
@@ -386,6 +403,7 @@
     : ' Conservamos tus datos. Si la conexión falló, confirma con SEFEL si existe un folio antes de repetir el envío.';
    message('No pudimos confirmar el resultado: '+formatError(e)+'.'+recoveryHelp,'error','form-result');
   }finally{
+   quoteSubmissionInFlight=false;
    if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)
     window.turnstile.reset(turnstileWidgetId);
    turnstileToken='';
