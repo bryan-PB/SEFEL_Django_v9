@@ -60,7 +60,7 @@ test('Netlify recupera rutas válidas y enlaces Auth en el propio dominio',()=>{
   ['https://sefel-django-v9.netlify.app/#cotizar']);
  assert.deepEqual(route(script,'/ruta-falsa').destinations,
   ['https://sefel-django-v9.netlify.app/']);
- assert.deepEqual(route(script,'/otro','','?redirect=https://evil.invalid').destinations,
+ assert.deepEqual(route(script,'/otro','https://sefel-django-v9.netlify.app','?redirect=https://evil.invalid').destinations,
   ['https://sefel-django-v9.netlify.app/']);
  assert.deepEqual(route(script,'/sin-acceso','https://sefel-django-v9.netlify.app',
   '?code=codigo-de-prueba').destinations,
