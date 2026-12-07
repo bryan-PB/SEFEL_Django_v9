@@ -8,11 +8,13 @@ Las cotizaciones actuales de producción siguen funcionando sin este nuevo paso.
 
 - El navegador comprueba datos y archivos antes de solicitar un código.
 - La función quote-email-challenge comprueba Turnstile, la dirección de correo, los límites de envío y Gmail OAuth.
+- Los intentos fallidos de código no consumen la cuota de cinco cotizaciones por hora; solo un código correcto permite contabilizar el intento de envío.
 - Envía un código aleatorio de **seis dígitos** a la dirección indicada. Supabase almacena solo una huella HMAC del código y del correo, sin convertir al visitante en una cuenta de Auth.
 - El cliente introduce el código, vuelve a completar Turnstile (los tokens no pueden reutilizarse) y confirma.
 - submit-request valida el correo y consume el código de forma atómica antes de guardar adjuntos y registrar la solicitud definitiva.
 - Un error del código no genera un folio. La validación OTP caduca en 10 minutos, limita a 5 intentos y permite máximo 3 desafíos por IP y por correo en 15 minutos.
 - Ante error al guardar archivos o la solicitud tras consumir un código, el visitante debe pedir uno nuevo. Se conserva la información del formulario.
+- Los desafíos cancelados por error del envío Gmail permanecen inutilizados en el registro de tasa de peticiones.
 
 ## Archivos afectados
 
@@ -24,11 +26,13 @@ Las cotizaciones actuales de producción siguen funcionando sin este nuevo paso.
 - frontend_estatico/config.js: flag pública quoteEmailVerification = false.
 - supabase/config.toml: endpoint quote-email-challenge sin verificación JWT, protegido por Turnstile y las verificaciones del servidor.
 - tests/email-otp.test.mjs: regresiones y contratos de seguridad.
+- docs/sql/activar_adjuntos_docx_staging.sql: función create_request_v4 y restricción de archivo_solicitud compatibles con DOCX (NO aplicado).
+- supabase/config.toml: bucket privado adjuntos admite DOCX en local/staging; no cambia automáticamente el bucket actual de producción.
 
 ## Orden para activar de forma segura (staging, no producción)
 
 1. Crear o utilizar un proyecto Supabase de pruebas aislado, sin datos de clientes reales.
-2. Revisar el SQL de docs/sql; crear una migración formal con la CLI Supabase vigente. Aplicar **en staging** y verificar privilegios, RLS y que las funciones se ejecutan solo como service_role.
+2. Revisar tanto docs/sql/email_verificacion_cotizaciones_staging.sql como docs/sql/activar_adjuntos_docx_staging.sql; crear migraciones formales con la CLI Supabase vigente. Aplicar **en staging** y verificar privilegios, RLS y que las funciones se ejecutan solo como service_role.
 3. Implementar la limpieza de desafíos antiguos (por ejemplo, mediante Supabase Cron), y comprobar que no aumenta sin límite la tabla.
 4. Configurar en el proyecto de staging los secretos **EMAIL_OTP_HASH_SECRET** (aleatorio, mínimo 32 caracteres) y los secretos Gmail existentes, sin copiarlos a GitHub ni al navegador.
 5. Configurar Turnstile para el dominio de staging y los orígenes permitidos.
@@ -51,3 +55,15 @@ Las cotizaciones actuales de producción siguen funcionando sin este nuevo paso.
 Las pruebas unitarias de helpers y contratos se ejecutan en GitHub CI. No sustituyen pruebas reales de Gmail, captcha, RPC SQL, almacenamiento ni flujos de usuario en staging.
 La tabla se diseñó con límite de solicitudes, revocación de permisos y consumo atómico, pero el SQL necesita revisión e instalación antes de utilizarlo.
 No incluye verificación telefónica por SMS, identificación civil, comprobación legal del RUT ni detección infalible de nombres falsos.
+
+## Bloqueo detectado en Word DOCX
+
+En la inspección de solo lectura de producción, la restricción archivo_solicitud.tipo_adjunto, la función SQL create_request_v4 y el bucket privado adjuntos aceptaban exclusivamente JPEG, PNG y PDF. No basta con agregar DOCX al navegador.
+
+Para que DOCX funcione en staging hacen falta los tres cambios:
+1. Edge Function: validar MIME y estructura del Word (incluido en la rama).
+2. PostgreSQL: actualizar restricción y función con docs/sql/activar_adjuntos_docx_staging.sql (solo propuesta, no ejecutada).
+3. Storage: permitir application/vnd.openxmlformats-officedocument.wordprocessingml.document en el bucket PRIVADO adjuntos, manteniendo 10 MB por archivo.
+
+Supabase config.toml documenta el bucket para local/staging; para buckets existentes hay que aplicar la actualización en Dashboard o mediante storage.updateBucket. No se debe asumir que el archivo lo modificó en producción.
+Referencia: https://supabase.com/docs/reference/javascript/storage-updatebucket
