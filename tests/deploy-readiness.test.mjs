@@ -40,6 +40,17 @@ function route(script,pathname,origin='https://sefel-django-v9.netlify.app',sear
  return {destinations,notice};
 }
 
+test('Edge y trabajador de correos no requieren migraciones pendientes al publicarse',()=>{
+ const submit=read('supabase/functions/submit-request/index.ts');
+ const mail=read('supabase/functions/mail-worker/index.ts');
+ assert.match(submit,/ENABLE_QUOTE_DOCX'\)==='true'/);
+ assert.match(submit,/mime===DOCX_MIME&&!quoteDocxEnabled/);
+ assert.match(submit,/supportedFormats=quoteDocxEnabled\?/);
+ assert.match(mail,/ENABLE_QUOTE_CONTACT_SNAPSHOTS'\)==='true'/);
+ assert.match(mail,/\? 'folio,comuna,prioridad,urgente,contacto_nombre/);
+ assert.match(mail,/: 'folio,comuna,prioridad,urgente,servicio:/);
+});
+
 test('Netlify genera sus archivos 404 en la raíz sin prefijo ajeno',()=>{
  const html=read('_public_dist/404.html');
  const js=read('_public_dist/404-redirect.js');
