@@ -33,10 +33,13 @@ test('Las cuatro funciones admiten únicamente el origen esperado de Pages',()=>
  assert.match(submit,/'bryan-pb\.github\.io'/);
 });
 
-test('Invitaciones mantienen Netlify y añaden destino GitHub Pages',()=>{
+test('Invitaciones usan solo el dominio autorizado y resuelven Pages sin redirecciones externas',()=>{
  assert.match(invite,/origin==='https:\/\/bryan-pb\.github\.io'/);
- assert.match(invite,/https:\/\/bryan-pb\.github\.io\/SEFEL_Django_v9\//);
- assert.match(invite,/https:\/\/sefel-django-v9\.netlify\.app\//);
+ assert.match(invite,/origin\+'\/SEFEL_Django_v9\/'/);
+ assert.match(invite,/origin\+'\/'/);
+ assert.match(invite,/ALLOWED_ORIGINS/);
+ assert.match(invite,/if\(!allowed\.has\(origin\)\)/);
+ assert.doesNotMatch(invite,/redirectTo=body\./);
 });
 
 const fallbackHtml=read('frontend_estatico/404.html');
