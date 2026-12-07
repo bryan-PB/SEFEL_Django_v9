@@ -69,7 +69,7 @@ test('Un admin recibe nombres y correos usando solo la RPC autorizada',async()=>
  const t=dirHarness({rows:[{nombre:'Nombre <Ejemplo>',correo:'cliente@empresa.cl',registrado_en:'2026-12-03'}]});
  await t.fetch();
  assert.equal(t.calls.length,1);
- assert.equal(t.calls[0].name,'list_registered_clients');
+ assert.equal(t.calls[0].name,'list_registered_clients_v2');
  assert.equal(t.calls[0].args.p_limit,51);
  assert.equal(t.calls[0].args.p_offset,0);
  assert.match(t.$('registered-clients-body').innerHTML,/Nombre &lt;Ejemplo&gt;/);
@@ -119,4 +119,17 @@ test('El navegador consulta la RPC exclusivamente al abrir Usuarios como admin',
  assert.match(app,/if\(tab==='usuarios'\)\{[\s\S]*?fetchRegisteredClients\(\)/);
  assert.match(app,/if\(!logged\|\|staffRole!=='administrador'\)return/);
  assert.match(app,/for\(const \[id,delta\] of \[\['registered-clients-prev',-1\],\['registered-clients-next',1\]\]/);
+});
+
+
+test('La lista distingue confirmación pendiente y cuenta confirmada con RPC v2',async()=>{
+ const t=dirHarness({rows:[
+  {nombre:'Cliente pendiente',correo:'pendiente@example.test',registrado_en:'2026-12-03',confirmado:false},
+  {nombre:'Cliente confirmado',correo:'confirmado@example.test',registrado_en:'2026-12-03',confirmado:true}
+ ]});
+ await t.fetch();
+ const html=t.$('registered-clients-body').innerHTML;
+ assert.match(html,/Pendiente de confirmación/);
+ assert.match(html,/Confirmada/);
+ assert.equal(t.calls[0].name,'list_registered_clients_v2');
 });
