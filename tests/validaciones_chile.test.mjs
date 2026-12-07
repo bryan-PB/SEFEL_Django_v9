@@ -126,3 +126,16 @@ test('la migración pendiente permite DOCX tanto en la tabla como en create_requ
  assert.match(edge,/mime===DOCX_MIME/);
  assert.match(edge,/plausibleDocx/);
 });
+
+
+test('bucket adjuntos sigue privado y admite Word sin ampliar límites',()=>{
+ const conf=readFileSync(new URL('../supabase/config.toml',import.meta.url),'utf8');
+ const start=conf.indexOf('[storage.buckets.adjuntos]');
+ assert.ok(start>0,'Debe existir configuración del bucket de adjuntos');
+ const block=conf.slice(start).split(/\n\s*\[/)[0];
+ assert.match(block,/public\s*=\s*false/);
+ assert.match(block,/file_size_limit\s*=\s*"10MiB"/);
+ assert.match(block,/application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document/);
+ for(const mime of ['image/jpeg','image/png','application/pdf'])
+   assert.ok(block.includes(mime),mime);
+});
