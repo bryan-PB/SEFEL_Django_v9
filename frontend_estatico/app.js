@@ -26,7 +26,7 @@
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
- let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
+ let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
  function currentServices(){return demo?data.services:liveServices;}
@@ -298,6 +298,7 @@
   const body=new FormData();
   // Mismo UUID en los reintentos de esta cotización; PostgreSQL tiene clave primaria id.
   body.set('submission_id',quoteRequestId);
+  body.set('submission_proof',quoteRequestProof);
   for(const [key,value] of Object.entries(v))if(key!=='correo_confirmacion')body.set(key,String(value));
   body.set('turnstile_token',turnstileToken);
   if(cfg.quoteEmailVerification===true){
@@ -371,7 +372,7 @@
    formErrors({});
   }catch(e){
    if(e?.fields&&typeof e.fields==='object')formErrors(e.fields);
-   message('No se pudo completar la solicitud: '+formatError(e)+'. No se ha confirmado su registro.','error','form-result');
+   message('No pudimos confirmar el resultado: '+formatError(e)+'. Conservamos el formulario; puedes reintentar con los mismos datos para recuperar el folio sin duplicarlo, una vez habilitado el sistema de comprobantes.','error','form-result');
   }finally{
    if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)
     window.turnstile.reset(turnstileWidgetId);
@@ -1227,7 +1228,9 @@
   });
 
   $('request-form').addEventListener('reset',()=>{
-   quoteRequestId=crypto.randomUUID();quoteEmailChallenge=null;$('request-email-verification').hidden=true;$('req-email-otp').value='';
+   quoteRequestId=crypto.randomUUID();
+   quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join('');
+   quoteEmailChallenge=null;$('request-email-verification').hidden=true;$('req-email-otp').value='';
    if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)window.turnstile.reset(turnstileWidgetId);
    turnstileToken='';refreshTurnstileState();
   });
