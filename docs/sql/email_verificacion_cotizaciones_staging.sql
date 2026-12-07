@@ -88,7 +88,10 @@ create or replace function public.sefel_quote_email_cancel(p_id uuid)
 returns void language plpgsql volatile security definer set search_path=''
 as $fn$
 begin
-  delete from sefel_private.quote_email_challenge
+  -- Conservar el desafío inutilizado para que un fallo de Gmail no permita
+  -- omitir el límite de intentos mediante envíos repetidos.
+  update sefel_private.quote_email_challenge
+   set consumed_at=now()
    where id=p_id and consumed_at is null;
 end;
 $fn$;
@@ -104,7 +107,7 @@ commit;
 
 -- Pruebas obligatorias en staging:
 -- 1. anon/authenticated carecen de EXECUTE; service_role sí.
--- 2. Máximo tres envíos por IP y por correo durante 15 minutos, incluso en concurrencia.
+-- 2. Máximo tres desafíos por IP y por correo en 15 minutos, incluso con fallo SMTP o concurrencia.
 -- 3. Código incorrecto suma intentos pero NO consume cuota de solicitudes. Bloquea tras cinco y caduca en diez minutos.
 -- 4. Un código válido cuenta como envío autorizado UNA vez y se consume exactamente una vez; no crea auth.users.
 -- 5. Tabla del esquema sefel_private no está expuesta en Data API ni tiene RLS permisivo.
