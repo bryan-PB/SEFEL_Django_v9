@@ -6,6 +6,7 @@ on:
       - 'static/sefel/js/**'
       - 'supabase/functions/**'
       - 'tests/validaciones_chile.test.mjs'
+      - 'tests/email-otp.test.mjs'
       - '.github/workflows/validaciones.yml'
   workflow_dispatch:
 jobs:
@@ -25,4 +26,4 @@ jobs:
           node --check static/sefel/js/app.js
           node --check static/sefel/js/validaciones.js
       - name: Pruebas de validación
-        run: node --experimental-strip-types --test tests/validaciones_chile.test.mjs
+        run: node --experimental-strip-types --test tests/validaciones_chile.test.mjs tests/email-otp.test.mjs
