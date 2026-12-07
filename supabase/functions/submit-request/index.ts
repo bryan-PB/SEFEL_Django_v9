@@ -1,4 +1,5 @@
 import {COMUNAS} from '../_shared/comunas.ts';
+import {validChallengeId,validEmailCode,checkEmailOtpSecret,hashEmail,hashCode} from '../_shared/email-otp.ts';
 import {createClient} from 'npm:@supabase/supabase-js@2';
 import {parseHostnames,isValidTurnstileResult} from '../_shared/turnstile.ts';
 import {json,getCors,isAllowedOrigin,getAdminClient,validateRequest,rutNormalized,sniffMime,plausibleFileStructure,plausibleDocx,DOCX_MIME,MAX_FILE,MAX_TOTAL,keyedHash,safeName} from '../_shared/core.ts';
@@ -69,6 +70,31 @@ Deno.serve(async(req)=>{
   const {data:allowed,error:limitError}=await admin.rpc('check_and_record_submission',{p_ip_hash:ipHash});
   if(limitError) throw limitError;
   if(!allowed) return json({error:'Límite de solicitudes alcanzado. Intenta dentro de una hora.'},429,cors);
+  // OTP se activa solo cuando se haya probado y habilitado el flujo completo.
+  // Visitantes no crean usuarios en Auth. El código solo sirve para este correo.
+  if(Deno.env.get('ENABLE_QUOTE_EMAIL_OTP')==='true'){
+   const secret=Deno.env.get('EMAIL_OTP_HASH_SECRET');
+   if(!checkEmailOtpSecret(secret))
+    return json({error:'Verificación de correo no configurada.'},503,cors);
+   const challengeId=String(form.get('email_challenge_id')||'');
+   const code=String(form.get('email_otp_code')||'');
+   if(!validChallengeId(challengeId)||!validEmailCode(code))
+    return json({error:'Introduce el código de seis dígitos recibido por correo.',
+      fields:{email_otp_code:'Introduce el código enviado a tu correo.'}},422,cors);
+   const [emailHash,codeHash]=await Promise.all([
+    hashEmail(secret,data.correo),hashCode(secret,challengeId,code)
+   ]);
+   const {data:verified,error:verificationError}=await admin.rpc('sefel_quote_email_consume',{
+    p_id:challengeId,p_email_hash:emailHash,p_code_hash:codeHash
+   });
+   if(verificationError)return json({error:'No pudimos comprobar el código. Intenta más tarde.'},503,cors);
+   if(verified!==true)
+    return json({error:'Código incorrecto, vencido o ya utilizado.',
+      fields:{email_otp_code:'Comprueba el código. Puedes solicitar uno nuevo.'}},422,cors);
+   // Desde este punto el código ya está consumido. Si Storage o Postgres fallan,
+   // debe solicitarse un código nuevo: no se emite folio ante fallos.
+  }
+
   const id=crypto.randomUUID();
   const attached=[];
   for(const {file,mime} of pending){
