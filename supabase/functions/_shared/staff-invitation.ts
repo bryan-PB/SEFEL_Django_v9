@@ -1,6 +1,7 @@
-// Compensación segura ante un fallo entre Auth e inserción del perfil de operador.
-// No modifica usuarios preexistentes ni elimina cuentas clientes.
-// Independiente de Supabase SDK para poder probar los distintos fallos sin red.
+// Invitaciones de personal: nunca borrar una cuenta Auth automáticamente.
+// El envío de email y el INSERT de PostgreSQL no comparten una transacción.
+// Ante un resultado ambiguo, solo se autoriza recuperar un perfil ya comprobado;
+// si no se conoce el estado definitivo, se solicita revisión administrativa.
 export type InvitedAccount={
  id:string;
  email?:string|null;
@@ -9,24 +10,35 @@ export type InvitedAccount={
  email_confirmed_at?:string|null;
  last_sign_in_at?:string|null;
 };
+export type StaffProfile={
+ id:string;
+ correo:string;
+ nombre:string;
+ rol:string;
+ activo:boolean;
+};
+export type ProfileInspection={
+ staff:StaffProfile|null;
+ customerLinked:boolean;
+};
 export type StaffInvitationResult=
- | {ok:true;userId:string}
- | {ok:false;kind:'invite_failed'|'manual_review'|'rolled_back';reason:string};
+ | {ok:true;userId:string;recovered?:boolean}
+ | {ok:false;kind:'invite_failed'|'manual_review';reason:string};
 
 export type StaffInvitationActions={
  invite:(email:string,redirectTo:string)=>Promise<{user:InvitedAccount|null;error:unknown}>;
  insertProfile:(userId:string,email:string,name:string)=>Promise<{error:unknown}>;
- getById:(userId:string)=>Promise<{user:InvitedAccount|null;error:unknown}>;
- // Devuelve null si NO fue posible comprobar ambas tablas: no borra en ese caso.
- hasAnyProfile:(userId:string)=>Promise<boolean|null>;
- deleteNewInvite:(userId:string)=>Promise<boolean>;
+ // null significa error de lectura: nunca otorgar permisos con estado incierto.
+ inspectProfiles:(userId:string)=>Promise<ProfileInspection|null>;
  now?:()=>number;
 };
 
 function sameEmail(a:unknown,b:string):boolean{
  return typeof a==='string'&&a.trim().toLowerCase()===b.trim().toLowerCase();
 }
-
+function sameName(a:unknown,b:string):boolean{
+ return typeof a==='string'&&a.trim().replace(/\s+/g,' ')===b.trim().replace(/\s+/g,' ');
+}
 function isFreshInvitation(account:InvitedAccount,email:string,started:number,now:number):boolean{
  const created=Date.parse(account.created_at||'');
  const invited=Date.parse(account.invited_at||'');
@@ -36,43 +48,57 @@ function isFreshInvitation(account:InvitedAccount,email:string,started:number,no
   &&invited>=started-5000&&invited<=now+5000
   &&!account.email_confirmed_at&&!account.last_sign_in_at;
 }
+function verifiedProfile(
+ current:ProfileInspection|null,userId:string,email:string,name:string
+):boolean{
+ const staff=current?.staff;
+ return current?.customerLinked===false&&Boolean(staff)
+  &&staff?.id===userId&&sameEmail(staff.correo,email)
+  &&sameName(staff.nombre,name)&&staff.rol==='operador'&&staff.activo===true;
+}
 
 export async function inviteOperatorSafely(
  email:string,name:string,redirectTo:string,actions:StaffInvitationActions
 ):Promise<StaffInvitationResult>{
+ const manualReview=(reason:string):StaffInvitationResult=>({
+  ok:false,kind:'manual_review',reason
+ });
  const started=(actions.now||Date.now)();
- const invitation=await actions.invite(email,redirectTo);
+ let invitation:{user:InvitedAccount|null;error:unknown};
+ try{
+  invitation=await actions.invite(email,redirectTo);
+ }catch{
+  return manualReview('No se pudo confirmar la respuesta de Auth. Revisa si la invitación se creó antes de repetirla.');
+ }
  if(invitation.error)return {ok:false,kind:'invite_failed',
-  reason:'Auth no pudo enviar la invitación. Comprueba si ya existe una cuenta con ese correo.'};
+  reason:'Auth no confirmó el envío. Comprueba si ya existe una cuenta con ese correo.'};
  const created=invitation.user;
  if(!created?.id||!isFreshInvitation(created,email,started,(actions.now||Date.now)()))
-  return {ok:false,kind:'manual_review',
-   reason:'Auth no confirmó una cuenta recién invitada. No se concedió acceso; revisa la invitación.'};
+  return manualReview('Auth no confirmó una cuenta nueva e invitada. Revisa la identidad antes de conceder permisos.');
+
+ // Comprobar ambos directorios antes de otorgar acceso. Nunca convertir
+ // una cuenta de cliente en operador, aunque coincida su correo.
+ let before:ProfileInspection|null;
+ try{before=await actions.inspectProfiles(created.id);}
+ catch{before=null;}
+ if(!before)
+  return manualReview('No se pudieron verificar los perfiles de Auth. No se concedieron permisos.');
+ if(before.staff||before.customerLinked)
+  return manualReview('La cuenta ya tiene un perfil de personal o cliente. No se modificaron sus permisos.');
 
  try{
   const result=await actions.insertProfile(created.id,email,name);
   if(!result.error)return {ok:true,userId:created.id};
- }catch(_){
-  // Error de red o inserción desconocida: comprobar de nuevo antes de cualquier limpieza.
+ }catch{
+  // Puede haberse insertado correctamente, aunque se perdiera la respuesta HTTP.
  }
 
- // Un fallo de DB NO permite eliminar un usuario preexistente de Auth.
- // La única compensación autorizada es el usuario recién creado por esta invitación,
- // nunca confirmado, nunca usado y sin perfiles asociados.
- try{
-  const lookup=await actions.getById(created.id);
-  const actual=lookup.user;
-  const safe=!lookup.error&&actual?.id===created.id
-   &&isFreshInvitation(actual,email,started,(actions.now||Date.now)());
-  if(safe&&(await actions.hasAnyProfile(created.id))===false){
-   if(await actions.deleteNewInvite(created.id)){
-    return {ok:false,kind:'rolled_back',
-     reason:'No se completó el perfil del operador y se anuló la cuenta recién invitada. Puedes intentar de nuevo.'};
-   }
-  }
- }catch(_){
-  // Si no se puede comprobar el estado, jamás borrar al usuario de Auth.
- }
- return {ok:false,kind:'manual_review',
-  reason:'La invitación puede haberse enviado, pero el perfil no se pudo confirmar. Revisa Auth y Personal autorizado antes de volver a invitar.'};
+ // En errores ambiguos volvemos a consultar. Jamás borramos una cuenta Auth,
+ // porque podría haber sido confirmada o vinculada en paralelo.
+ let after:ProfileInspection|null;
+ try{after=await actions.inspectProfiles(created.id);}
+ catch{after=null;}
+ if(verifiedProfile(after,created.id,email,name))
+  return {ok:true,userId:created.id,recovered:true};
+ return manualReview('La invitación podría haberse enviado, pero no se pudo confirmar el perfil. Revisa Auth y Personal autorizado antes de reintentar.');
 }
