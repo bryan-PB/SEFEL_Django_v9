@@ -25,6 +25,31 @@ Deno.serve(async(req)=>{
    prioridad:String(form.get('prioridad')||'normal'),
    acepta_correo:form.get('acepta_correo')==='true',acepta_datos:form.get('acepta_datos')==='true'
   };
+  // Comprobante privado opcional: el UUID por sí solo NUNCA revela un folio.
+  // El navegador entrega además 256 bits aleatorios que se vinculan al correo.
+  const receiptsEnabled=Deno.env.get('ENABLE_QUOTE_RECEIPTS')==='true';
+  const suppliedId=String(form.get('submission_id')||'');
+  if(suppliedId&&!validChallengeId(suppliedId))
+   return json({error:'Identificador de cotización inválido.'},422,cors);
+  if(receiptsEnabled && !suppliedId)
+   return json({error:'Falta identificador de cotización.'},422,cors);
+  const id=suppliedId||crypto.randomUUID();
+  const suppliedProof=String(form.get('submission_proof')||'');
+  if(receiptsEnabled&&!/^[a-f0-9]{64}$/.test(suppliedProof))
+   return json({error:'Falta comprobante de envío válido.'},422,cors);
+  const proofHash=receiptsEnabled
+   ? await keyedHash(Deno.env.get('ACCESS_HASH_SECRET')!,
+      'sefel-quote-receipt:'+id+':'+suppliedProof+':'+data.correo)
+   : null;
+  if(receiptsEnabled){
+   const {data:existing,error:lookupError}=await admin.rpc('sefel_quote_receipt_lookup',{
+    p_id:id,p_proof_hash:proofHash
+   });
+   if(lookupError) return json({error:'Servicio de recuperación no disponible.'},503,cors);
+   if(existing?.folio&&existing?.id===id)
+    return json({ok:true,id,folio:existing.folio,
+      correo_pendiente:data.acepta_correo,recuperado:true},200,cors);
+  }
   const {data:availableServices,error:svcError}=await admin.from('servicio').select('id').eq('activo',true);
   if(svcError)return json({error:'No se pudo validar el catálogo de servicios.'},503,cors);
   const errs=validateRequest(data,{serviceIds:(availableServices||[]).map(x=>x.id),validCommunes:COMUNAS});
@@ -102,12 +127,7 @@ Deno.serve(async(req)=>{
    // debe solicitarse un código nuevo: no se emite folio ante fallos.
   }
 
-  const suppliedId=String(form.get('submission_id')||'');
-  if(suppliedId&&!validChallengeId(suppliedId))
-   return json({error:'Identificador de cotización inválido.'},422,cors);
-  // La PK de solicitud impide que dos peticiones con este UUID creen dos folios.
-  // El frontend conserva el UUID en reintentos y lo renueva al limpiar el formulario.
-  const id=suppliedId||crypto.randomUUID();
+  // La PK de solicitud evita crear dos folios para el mismo UUID.
   const attached=[];
   for(const {file,mime} of pending){
    const ext=mime==='image/jpeg'?'jpg':mime==='image/png'?'png':mime===DOCX_MIME?'docx':'pdf';
@@ -117,17 +137,43 @@ Deno.serve(async(req)=>{
    storagePaths.push(path);
    attached.push({nombre_original:safeName(file.name),ruta_storage:path,tipo_mime:mime,tamano_bytes:file.size});
   }
-  const {data:record,error:saveError}=await admin.rpc('create_request_v5',{
-   p_id:id,p_nombre:data.nombre,p_correo:data.correo,p_telefono:data.telefono,
-   p_empresa_rut:data.corporativo?rutNormalized(data.rut_empresa):null,
-   p_razon_social:data.corporativo?data.razon_social.trim():null,p_acepta_correo:data.acepta_correo,
-   p_servicio:data.servicio,p_comuna:data.comuna,p_descripcion:data.descripcion,p_urgente:data.urgente,
-   p_orden_compra:data.corporativo?data.orden_compra:null,
-   p_centro_costo:data.corporativo?data.centro_costo:null,
-   p_archivos:attached,p_admin_email:Deno.env.get('ADMIN_EMAIL')||null,
-   p_prioridad:data.prioridad
-  });
+  const requestPayload={
+   nombre:data.nombre,correo:data.correo,telefono:data.telefono,
+   empresa_rut:data.corporativo?rutNormalized(data.rut_empresa):null,
+   razon_social:data.corporativo?data.razon_social.trim():null,
+   acepta_correo:data.acepta_correo,servicio:data.servicio,
+   comuna:data.comuna,descripcion:data.descripcion,urgente:data.urgente,
+   orden_compra:data.corporativo?data.orden_compra:null,
+   centro_costo:data.corporativo?data.centro_costo:null,
+   archivos:attached,admin_email:Deno.env.get('ADMIN_EMAIL')||null,
+   prioridad:data.prioridad
+  };
+  const {data:record,error:saveError}=receiptsEnabled
+   ? await admin.rpc('sefel_quote_request_once',{
+      p_id:id,p_proof_hash:proofHash,p_payload:requestPayload
+     })
+   : await admin.rpc('create_request_v5',{
+      p_id:id,p_nombre:requestPayload.nombre,p_correo:requestPayload.correo,
+      p_telefono:requestPayload.telefono,p_empresa_rut:requestPayload.empresa_rut,
+      p_razon_social:requestPayload.razon_social,p_acepta_correo:requestPayload.acepta_correo,
+      p_servicio:requestPayload.servicio,p_comuna:requestPayload.comuna,
+      p_descripcion:requestPayload.descripcion,p_urgente:requestPayload.urgente,
+      p_orden_compra:requestPayload.orden_compra,p_centro_costo:requestPayload.centro_costo,
+      p_archivos:requestPayload.archivos,p_admin_email:requestPayload.admin_email,
+      p_prioridad:requestPayload.prioridad
+     });
   if(saveError) throw saveError;
+  // Si otra petición ganó la carrera, eliminar adjuntos de esta petición,
+  // conservar la solicitud ya registrada y no programar otro correo.
+  if(record?.replayed===true){
+   if(storagePaths.length){
+    const {error:cleanupError}=await admin.storage.from('adjuntos').remove(storagePaths);
+    if(cleanupError)console.error('No se pudieron limpiar adjuntos duplicados');
+    storagePaths.length=0;
+   }
+   return json({ok:true,folio:record.folio,id:record.id,
+    correo_pendiente:data.acepta_correo,recuperado:true},200,cors);
+  }
   // Se responde SOLO tras guardar en PostgreSQL; el correo nunca bloquea una solicitud.
   // Se registra como pendiente y mail-worker lo procesa/reintenta.
   const workerUrl=`${Deno.env.get('SUPABASE_URL')}/functions/v1/mail-worker`;
