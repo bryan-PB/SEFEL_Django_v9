@@ -63,15 +63,33 @@ test('la verificación permanece desactivada hasta configurar staging',()=>{
  assert.match(submit,/ENABLE_QUOTE_EMAIL_OTP'\)==='true'/);
  assert.match(challenge,/isValidTurnstileResult/);
  assert.match(challenge,/sefel_quote_email_start/);
- assert.match(submit,/sefel_quote_email_consume/);
+ assert.match(submit,/sefel_quote_request_verified_once/);
+ assert.doesNotMatch(submit,/admin\.rpc\('sefel_quote_email_consume'/);
  assert.match(submit,/if\(!emailOtpEnabled\)\{/);
  assert.match(submit,/p_rate_hash:ipHash/);
- assert.match(submit,/verificationStatus==='rate_limited'/);
- assert.match(submit,/verificationStatus!=='verified'/);
+ assert.match(submit,/record\?\.verification_status==='rate_limited'/);
+ assert.match(submit,/record\?\.verification_status==='invalid'/);
+ assert.match(submit,/if\(emailOtpEnabled&&!receiptsEnabled\)/);
 
  assert.match(app,/quoteEmailChallenge/);
  assert.match(app,/quote-email-challenge/);
  assert.match(form,/id="request-email-verification" hidden/);
  assert.match(form,/id="req-email-otp"/);
  assert.match(submit,/fields:\{email_otp_code:/);
+});
+
+
+test('OTP se consume en la misma transacción que la cotización definitiva',()=>{
+ const sql=file('docs/sql/recuperacion_cotizacion_staging.sql');
+ const submit=file('supabase/functions/submit-request/index.ts');
+ const start=sql.indexOf('CREATE OR REPLACE FUNCTION public.sefel_quote_request_verified_once');
+ assert.ok(start>0);
+ const wrapper=sql.slice(start);
+ const consume=wrapper.indexOf('v_status=public.sefel_quote_email_consume');
+ const create=wrapper.indexOf('v_result=public.sefel_quote_request_once');
+ assert.ok(consume>0&&create>consume);
+ assert.match(wrapper,/pg_catalog\.pg_advisory_xact_lock/);
+ assert.match(wrapper,/GRANT EXECUTE ON FUNCTION public\.sefel_quote_request_verified_once\(uuid,text,jsonb,uuid,text,text,text\)\s+TO service_role/i);
+ assert.match(submit,/otpContext=\{challengeId,emailHash,codeHash\}/);
+ assert.match(submit,/admin\.rpc\('sefel_quote_request_verified_once'/);
 });
