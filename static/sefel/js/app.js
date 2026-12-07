@@ -26,7 +26,7 @@
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
- let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
+ let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
  function currentServices(){return demo?data.services:liveServices;}
@@ -296,6 +296,8 @@
    persist();return {ok:true,folio:number,id,correo_pendiente:false};
   }
   const body=new FormData();
+  // Mismo UUID en los reintentos de esta cotización; PostgreSQL tiene clave primaria id.
+  body.set('submission_id',quoteRequestId);
   for(const [key,value] of Object.entries(v))if(key!=='correo_confirmacion')body.set(key,String(value));
   body.set('turnstile_token',turnstileToken);
   if(cfg.quoteEmailVerification===true){
@@ -1225,7 +1227,7 @@
   });
 
   $('request-form').addEventListener('reset',()=>{
-   quoteEmailChallenge=null;$('request-email-verification').hidden=true;$('req-email-otp').value='';
+   quoteRequestId=crypto.randomUUID();quoteEmailChallenge=null;$('request-email-verification').hidden=true;$('req-email-otp').value='';
    if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)window.turnstile.reset(turnstileWidgetId);
    turnstileToken='';refreshTurnstileState();
   });
