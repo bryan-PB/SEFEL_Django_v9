@@ -10,5 +10,7 @@ window.SEFEL_CONFIG = {
   // NO activar hasta instalar RPC privadas, desplegar Edge Functions y probar Gmail en staging.
   quoteEmailVerification: false,
   // Solo activar tras instalar el SQL y Edge Functions de comprobantes en staging.
-  quoteReceiptRecovery: false
+  quoteReceiptRecovery: false,
+  // Activar únicamente después de actualizar función SQL y bucket privado de Supabase.
+  allowQuoteDocx: false
 };
