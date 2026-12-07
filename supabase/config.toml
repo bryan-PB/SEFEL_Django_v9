@@ -12,3 +12,15 @@ verify_jwt = false
 # Endpoint de desafío público con Turnstile y controles propios.
 [functions.quote-email-challenge]
 verify_jwt = false
+
+# Configuración local/staging del bucket privado de cotizaciones.
+# No modifica automáticamente el bucket existente de producción.
+[storage.buckets.adjuntos]
+public = false
+file_size_limit = "10MiB"
+allowed_mime_types = [
+  "image/jpeg",
+  "image/png",
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+]
