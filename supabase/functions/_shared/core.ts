@@ -135,20 +135,36 @@ export function plausibleFileStructure(mime:string,head:Uint8Array,tail:Uint8Arr
 }
 
 
-// La comprobación ZIP/DOCX es estructural, no sustituye un escáner antimalware.
+// Comprobación de directorio ZIP de DOCX sin descomprimir contenido.
+// No sustituye análisis antimalware; rechaza ZIP incompletos, cifrados, ZIP64 y macros.
 export function plausibleDocx(bytes:Uint8Array) {
- if(bytes.length<100||bytes.length>MAX_FILE||sniffMime(bytes.subarray(0,16))!==DOCX_MIME)return false;
- const patternPresent=(value:string)=>{
-  const pattern=new TextEncoder().encode(value);
-  outer:for(let i=0;i<=bytes.length-pattern.length;i++){
-   for(let j=0;j<pattern.length;j++)if(bytes[i+j]!==pattern[j])continue outer;
-   return true;
-  }
-  return false;
- };
- let zipEnd=false;
- for(let i=bytes.length-22;i>=Math.max(0,bytes.length-65557);i--)
-  if(bytes[i]===80&&bytes[i+1]===75&&bytes[i+2]===5&&bytes[i+3]===6){zipEnd=true;break;}
- return zipEnd&&patternPresent('[Content_Types].xml')&&patternPresent('word/document.xml')
-  &&!patternPresent('word/vbaProject.bin');
+ if(bytes.length<120||bytes.length>MAX_FILE)return false;
+ const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ const u16=(i:number)=>v.getUint16(i,true),u32=(i:number)=>v.getUint32(i,true);
+ if(u32(0)!==0x04034b50)return false;
+ let end=-1;
+ for(let i=bytes.length-22;i>=Math.max(0,bytes.length-65557);i--){
+  if(u32(i)===0x06054b50&&i+22+u16(i+20)===bytes.length){end=i;break;}
+ }
+ if(end<0||u16(end+4)!==0||u16(end+6)!==0)return false;
+ const count=u16(end+10),length=u32(end+12),offset=u32(end+16);
+ if(count===0||count>4096||count!==u16(end+8)||length===0||offset+length!==end)return false;
+ let pos=offset,total=0,hasTypes=false,hasDoc=false;
+ for(let n=0;n<count;n++){
+  if(pos+46>end||u32(pos)!==0x02014b50)return false;
+  const flags=u16(pos+8),method=u16(pos+10),original=u32(pos+24);
+  const nameLen=u16(pos+28),extraLen=u16(pos+30),commentLen=u16(pos+32);
+  const local=u32(pos+42);
+  if((flags&1)!==0||![0,8].includes(method)||nameLen===0||nameLen>512||
+     original===0xffffffff||local+30>offset||u32(local)!==0x04034b50)return false;
+  if(pos+46+nameLen+extraLen+commentLen>end)return false;
+  const name=String.fromCharCode(...bytes.subarray(pos+46,pos+46+nameLen));
+  if(name==='[Content_Types].xml')hasTypes=true;
+  if(name==='word/document.xml')hasDoc=true;
+  if(name.toLowerCase().includes('vbaproject.bin'))return false;
+  total+=original;
+  if(total>64*1024*1024)return false;
+  pos+=46+nameLen+extraLen+commentLen;
+ }
+ return pos===end&&hasTypes&&hasDoc;
 }
