@@ -1,0 +1,28 @@
+name: SEFEL Validaciones
+on:
+  pull_request:
+    paths:
+      - 'frontend_estatico/**'
+      - 'static/sefel/js/**'
+      - 'supabase/functions/**'
+      - 'tests/validaciones_chile.test.mjs'
+      - '.github/workflows/validaciones.yml'
+  workflow_dispatch:
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Comprobar sintaxis JS
+        run: |
+          node --check frontend_estatico/app.js
+          node --check frontend_estatico/validaciones.js
+          node --check static/sefel/js/app.js
+          node --check static/sefel/js/validaciones.js
+      - name: Pruebas de validación
+        run: node --experimental-strip-types --test tests/validaciones_chile.test.mjs
