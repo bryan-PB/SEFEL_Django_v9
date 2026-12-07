@@ -37,9 +37,16 @@ Deno.serve(async(req)=>{
   const suppliedProof=String(form.get('submission_proof')||'');
   if(receiptsEnabled&&!/^[a-f0-9]{64}$/.test(suppliedProof))
    return json({error:'Falta comprobante de envío válido.'},422,cors);
+  // Vincula el comprobante al contenido enviado y al manifiesto de adjuntos.
+  // Cambiar datos después de perder la respuesta no permite mostrar un folio
+  // antiguo como si correspondiera a los nuevos datos del formulario.
+  const requestManifest=JSON.stringify({
+   data,files:form.getAll('archivos').map(file=>file instanceof File
+    ? {name:file.name,size:file.size,type:file.type} : {invalid:true})
+  });
   const proofHash=receiptsEnabled
    ? await keyedHash(Deno.env.get('ACCESS_HASH_SECRET')!,
-      'sefel-quote-receipt:'+id+':'+suppliedProof+':'+data.correo)
+      'sefel-quote-receipt:'+id+':'+suppliedProof+':'+requestManifest)
    : null;
   if(receiptsEnabled){
    const {data:existing,error:lookupError}=await admin.rpc('sefel_quote_receipt_lookup',{
