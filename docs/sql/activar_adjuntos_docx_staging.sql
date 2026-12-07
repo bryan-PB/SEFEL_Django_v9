@@ -65,7 +65,38 @@ begin
   if (v_arch->>'tamano_bytes')::int not between 1 and 10485760 or
   v_arch->>'tipo_mime' not in ('image/jpeg','image/png','application/pdf',
    'application/vnd.openxmlformats-officedocument.wordprocessingml.document') or
-  length(v_arch->>'ruta_storage')<10 then raise exception 'Adjunto inválido';end if;
+  (v_arch->>'ruta_storage') !~ (
+   '^solicitudes/' || p_id::text ||
+   '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|pdf|docx)
+  insert into public.archivo_solicitud(solicitud_id,nombre_original,ruta_storage,tipo_mime,tamano_bytes)
+  values(p_id,left(v_arch->>'nombre_original',200),v_arch->>'ruta_storage',v_arch->>'tipo_mime',(v_arch->>'tamano_bytes')::int);
+ end loop;
+ if p_acepta_correo then insert into public.notificacion(solicitud_id,tipo,destinatario) values(p_id,'confirmacion',lower(trim(p_correo)));end if;
+ if p_urgente then
+ insert into public.notificacion(solicitud_id,tipo,destinatario,estado,respuesta)
+ values(p_id,'urgente',coalesce(nullif(lower(trim(p_admin_email)),''),'configurar@invalid.invalid'),
+ case when nullif(trim(p_admin_email),'') is null then 'fallida' else 'pendiente' end,
+ case when nullif(trim(p_admin_email),'') is null then 'ADMIN_EMAIL sin configurar' else null end);
+ end if;
+ return jsonb_build_object('id',p_id,'folio',v_folio);
+end $function$
+
+;
+commit;
+
+-- Verificar tras aplicar en staging:
+-- 1. pg_get_constraintdef: la restricción tipo_adjunto admite el MIME DOCX correcto.
+-- 2. pg_get_functiondef(create_request_v4): el filtro del array p_archivos admite DOCX.
+-- 3. Intentar PDF, imagen JPEG y DOCX con archivos válidos en cotizaciones de prueba.
+-- 4. Un .doc renombrado no se admite: extensión, firma y estructura se verifican en Edge.
+-- 5. No cambiar p_servicio, estados, roles, notificaciones ni acceso a los adjuntos.
+
+-- Históricos: el backfill refleja el estado ACTUAL de cliente/empresa; no reconstruye
+-- nombres ni teléfonos anteriores que ya hubieran sido sobrescritos.
+-- Nuevas solicitudes sí conservan una instantánea del formulario original.
+-- Validar en staging solicitudes repetidas con el mismo correo y datos diferentes.
+
+  ) then raise exception 'Adjunto inválido o asociado a otra solicitud';end if;
   insert into public.archivo_solicitud(solicitud_id,nombre_original,ruta_storage,tipo_mime,tamano_bytes)
   values(p_id,left(v_arch->>'nombre_original',200),v_arch->>'ruta_storage',v_arch->>'tipo_mime',(v_arch->>'tamano_bytes')::int);
  end loop;
