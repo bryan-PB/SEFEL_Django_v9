@@ -1,7 +1,7 @@
 import {COMUNAS} from '../_shared/comunas.ts';
 import {createClient} from 'npm:@supabase/supabase-js@2';
 import {parseHostnames,isValidTurnstileResult} from '../_shared/turnstile.ts';
-import {json,getCors,isAllowedOrigin,getAdminClient,validateRequest,rutNormalized,sniffMime,plausibleFileStructure,MAX_FILE,MAX_TOTAL,keyedHash,safeName} from '../_shared/core.ts';
+import {json,getCors,isAllowedOrigin,getAdminClient,validateRequest,rutNormalized,sniffMime,plausibleFileStructure,plausibleDocx,DOCX_MIME,MAX_FILE,MAX_TOTAL,keyedHash,safeName} from '../_shared/core.ts';
 
 Deno.serve(async(req)=>{
  const cors=getCors(req);
@@ -39,10 +39,10 @@ Deno.serve(async(req)=>{
    if(file.size===0||file.size>MAX_FILE) return json({error:`${safeName(file.name)}: máximo 10 MB por archivo.`},422,cors);
    if(total>MAX_TOTAL) return json({error:'Máximo 18 MB sumando todos los archivos.'},422,cors);
    const mime=sniffMime(new Uint8Array(await file.slice(0,16).arrayBuffer()));
-   if(!mime) return json({error:`${safeName(file.name)}: solo JPG, PNG o PDF reales.`},422,cors);
-   const extOK=(mime==='image/jpeg'&&/\.jpe?g$/i.test(file.name))||(mime==='image/png'&&/\.png$/i.test(file.name))||(mime==='application/pdf'&&/\.pdf$/i.test(file.name));
+   if(!mime) return json({error:`${safeName(file.name)}: solo JPG, PNG, PDF o DOCX reales.`},422,cors);
+   const extOK=(mime==='image/jpeg'&&/\.jpe?g$/i.test(file.name))||(mime==='image/png'&&/\.png$/i.test(file.name))||(mime==='application/pdf'&&/\.pdf$/i.test(file.name))||(mime===DOCX_MIME&&/\.docx$/i.test(file.name));
    const tail=new Uint8Array(await file.slice(Math.max(0,file.size-1024)).arrayBuffer());
-   if(!extOK||!plausibleFileStructure(mime,new Uint8Array(await file.slice(0,32).arrayBuffer()),tail,file.size)) return json({error:`${safeName(file.name)}: archivo inválido o incompleto.`},422,cors);
+   if(!extOK||!plausibleFileStructure(mime,new Uint8Array(await file.slice(0,32).arrayBuffer()),tail,file.size)||(mime===DOCX_MIME&&!plausibleDocx(new Uint8Array(await file.arrayBuffer())))) return json({error:`${safeName(file.name)}: archivo inválido o incompleto.`},422,cors);
    pending.push({file,mime});
   }
   // Ninguna cotización se registra si Turnstile no está configurado y verificado.
@@ -72,7 +72,7 @@ Deno.serve(async(req)=>{
   const id=crypto.randomUUID();
   const attached=[];
   for(const {file,mime} of pending){
-   const ext=mime==='image/jpeg'?'jpg':mime==='image/png'?'png':'pdf';
+   const ext=mime==='image/jpeg'?'jpg':mime==='image/png'?'png':mime===DOCX_MIME?'docx':'pdf';
    const path=`solicitudes/${id}/${crypto.randomUUID()}.${ext}`;
    const {error}=await admin.storage.from('adjuntos').upload(path,file,{contentType:mime,upsert:false});
    if(error) throw new Error('No fue posible guardar uno de los archivos adjuntos.');
