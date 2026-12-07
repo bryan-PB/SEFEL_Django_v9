@@ -86,8 +86,12 @@ test('un cliente o miembro del personal preexistente nunca recibe un nuevo rol',
  }
 });
 test('fallo de inspección de perfiles antes de insertar impide conceder permisos',async()=>{
- for(const outcome of [null,Promise.reject(new Error('database indisponible'))]){
-  const t=mock({inspectProfiles:async()=>await outcome});
+ const cases=[
+  async()=>null,
+  async()=>{throw Error('database indisponible');}
+ ];
+ for(const inspectProfiles of cases){
+  const t=mock({inspectProfiles});
   assert.equal((await t.run()).kind,'manual_review');
   assert.equal(t.calls.insert,0);
  }
