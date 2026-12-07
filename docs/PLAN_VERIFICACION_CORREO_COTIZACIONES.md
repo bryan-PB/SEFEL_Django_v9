@@ -1,26 +1,53 @@
-# Verificación de correo para cotizaciones de visitantes — diseño pendiente de implementar
+# Verificación de correo para visitantes de SEFEL
 
-**Estado:** Diseño, no implementado ni desplegado.
+**Estado a 7 de diciembre de 2026: implementación preparada en rama, INACTIVA.**
+No se ha instalado la tabla SQL ni se han desplegado nuevas funciones a Supabase.
+Las cotizaciones actuales de producción siguen funcionando sin este nuevo paso.
 
-SEFEL usa Supabase Auth para cuentas registradas y una Edge Function pública para cotizaciones. Las cotizaciones de visitantes **no deben crear una cuenta** en `auth.users`. Por tanto, se debe implementar la confirmación del buzón como mecanismo separado de Auth.
+## Qué hace la implementación
 
-## Flujo propuesto
+- El navegador comprueba datos y archivos antes de solicitar un código.
+- La función quote-email-challenge comprueba Turnstile, la dirección de correo, los límites de envío y Gmail OAuth.
+- Envía un código aleatorio de **seis dígitos** a la dirección indicada. Supabase almacena solo una huella HMAC del código y del correo, sin convertir al visitante en una cuenta de Auth.
+- El cliente introduce el código, vuelve a completar Turnstile (los tokens no pueden reutilizarse) y confirma.
+- submit-request valida el correo y consume el código de forma atómica antes de guardar adjuntos y registrar la solicitud definitiva.
+- Un error del código no genera un folio. La validación OTP caduca en 10 minutos, limita a 5 intentos y permite máximo 3 desafíos por IP y por correo en 15 minutos.
+- Ante error al guardar archivos o la solicitud tras consumir un código, el visitante debe pedir uno nuevo. Se conserva la información del formulario.
 
-1. El visitante completa el formulario y pasa validaciones estructurales y Turnstile.
-2. Una Edge Function protege la tasa de solicitud por IP y correo; almacena una solicitud temporal sin folio definitivo.
-3. Se genera un código de seis dígitos mediante `crypto.getRandomValues`, se guarda solo su HMAC con secreto de servidor, asociado a un identificador de desafío, correo y caducidad de 10 minutos.
-4. Gmail API envía el código a la dirección introducida. Nunca se muestra el código en registros de consola ni en respuestas del servidor.
-5. El usuario introduce el código. Otra función verifica de manera atómica el código, la caducidad y el límite de 5 intentos; evita la reutilización del mismo desafío.
-6. Después de verificar, se registra una única cotización definitiva mediante un mecanismo idempotente, se asigna el folio y se asocian los adjuntos privados.
-7. Si Gmail no está disponible, se informa un error y **no se presenta la solicitud como registrada**. Se conserva el borrador en el navegador sin incluir secretos.
+## Archivos afectados
 
-## Controles imprescindibles
+- supabase/functions/_shared/email-otp.ts: normalización, CSPRNG y HMAC.
+- supabase/functions/quote-email-challenge/index.ts: solicitud y envío de código Gmail.
+- supabase/functions/submit-request/index.ts: consumo del desafío antes de insertar.
+- docs/sql/email_verificacion_cotizaciones_staging.sql: tabla privada y RPC con permisos restringidos. **NO ejecutado**.
+- frontend_estatico/index.html y frontend_estatico/app.js: etapa de código y recuperación de errores.
+- frontend_estatico/config.js: flag pública quoteEmailVerification = false.
+- supabase/config.toml: endpoint quote-email-challenge sin verificación JWT, protegido por Turnstile y las verificaciones del servidor.
+- tests/email-otp.test.mjs: regresiones y contratos de seguridad.
 
-- No usar `auth.signInWithOtp` con creación automática de cuentas para visitantes.
-- Evitar la enumeración de cuentas o correos existentes.
-- No hacer llamadas públicas a la clave secreta de Supabase ni guardar tokens de Gmail en la web.
-- Protección por Turnstile, límites de solicitudes, expiración, HMAC, intentos máximos y registro de errores sin datos sensibles.
-- Separar la verificación del correo (control del buzón) de la existencia legal de la empresa o el nombre.
-- Ejecutar las migraciones y las pruebas únicamente en ambiente de staging antes de activar la opción en producción.
+## Orden para activar de forma segura (staging, no producción)
 
-**No bloquear cotizaciones en la versión actual con un requisito OTP incompleto.** El envío actual permanece sin este mecanismo hasta que la implementación esté probada y desplegada como conjunto.
+1. Crear o utilizar un proyecto Supabase de pruebas aislado, sin datos de clientes reales.
+2. Revisar el SQL de docs/sql; crear una migración formal con la CLI Supabase vigente. Aplicar **en staging** y verificar privilegios, RLS y que las funciones se ejecutan solo como service_role.
+3. Implementar la limpieza de desafíos antiguos (por ejemplo, mediante Supabase Cron), y comprobar que no aumenta sin límite la tabla.
+4. Configurar en el proyecto de staging los secretos **EMAIL_OTP_HASH_SECRET** (aleatorio, mínimo 32 caracteres) y los secretos Gmail existentes, sin copiarlos a GitHub ni al navegador.
+5. Configurar Turnstile para el dominio de staging y los orígenes permitidos.
+6. Desplegar quote-email-challenge y la nueva versión de submit-request en **staging**. Probar el flujo con **ENABLE_QUOTE_EMAIL_OTP=true**.
+7. En una copia del frontend de staging, activar **quoteEmailVerification: true**. Comprobar: correo válido, correo mal escrito, código incorrecto, cinco intentos, expiración, segunda verificación Turnstile, dos envíos simultáneos, cargas de archivos fallidas y bloqueo de clientes/operadores no autorizados.
+8. Verificar que no se crean filas en auth.users para visitantes que únicamente cotizan, y que no se filtran códigos ni secretos a consola, URL o logs.
+9. Solo después de aprobar pruebas, coordinar la activación del backend y frontend en producción para que ninguna etapa quede desincronizada. Revisar backups, rollback y métricas.
+
+### Importante para el despliegue
+
+- Si la Edge Function exige código pero el frontend aún no lo solicita, **las cotizaciones fallarán**.
+- Si la interfaz solicita código pero el servidor todavía no verifica, el usuario verá un paso innecesario.
+- La opción permanece desactivada por defecto intencionalmente.
+- Gmail API confirma **aceptación para procesamiento**, no la recepción definitiva en la bandeja.
+- El código prueba control temporal del buzón, pero **no demuestra la identidad civil ni que una empresa exista**.
+- Los tokens Gmail anteriormente visibles en capturas deberían revocarse y rotarse si pudieron quedar expuestos.
+
+## Pruebas y limitaciones pendientes
+
+Las pruebas unitarias de helpers y contratos se ejecutan en GitHub CI. No sustituyen pruebas reales de Gmail, captcha, RPC SQL, almacenamiento ni flujos de usuario en staging.
+La tabla se diseñó con límite de solicitudes, revocación de permisos y consumo atómico, pero el SQL necesita revisión e instalación antes de utilizarlo.
+No incluye verificación telefónica por SMS, identificación civil, comprobación legal del RUT ni detección infalible de nombres falsos.
