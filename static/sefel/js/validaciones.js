@@ -125,12 +125,13 @@
     }
     return pos===end&&hasTypes&&hasRels&&hasDoc;
   }
-  async function verifyFile(file,{imageOnly=false,allowWebp=false}={}) {
+  async function verifyFile(file,{imageOnly=false,allowWebp=false,allowDocx=false}={}) {
     const docx=/\.docx$/i.test(file?.name||'');
     const docxMime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    const allowed=['image/jpeg','image/png',...(allowWebp?['image/webp']:[]),...(imageOnly?[]:['application/pdf',docxMime])];
+    const allowed=['image/jpeg','image/png',...(allowWebp?['image/webp']:[]),...(imageOnly?[]:['application/pdf',...(allowDocx?[docxMime]:[])])];
     if(!file||file.size===0||file.size>10485760)return 'El archivo debe tener contenido y pesar como máximo 10 MB.';
-    if(!allowed.includes(file.type) && !(docx&&!imageOnly&&['','application/zip','application/octet-stream'].includes(file.type)))
+    if(docx&&!allowDocx)return 'Los archivos Word estarán disponibles cuando se habilite el servicio de cotizaciones.';
+    if(!allowed.includes(file.type) && !(docx&&allowDocx&&!imageOnly&&['','application/zip','application/octet-stream'].includes(file.type)))
       return 'Tipo de archivo no admitido.';
     const allowedExt={'image/jpeg':/\.jpe?g$/i,'image/png':/\.png$/i,'image/webp':/\.webp$/i,'application/pdf':/\.pdf$/i};
     const fileMime=docx?docxMime:file.type;
