@@ -14,11 +14,25 @@ Fecha: 7 de diciembre de 2026. Rama: `fix/validacion-cotizaciones-20261207`, PR 
 8. **Búsqueda/fechas/errores.** Búsqueda y paginación del lado del servidor, emisión basada en hora de Chile, validaciones y foco en campos erróneos.
 9. **Compatibilidad de publicación.** Los cambios de DOCX, OTP, recuperación de recibos y instantáneas están desactivados inicialmente para no exigir columnas/Storage no publicados. Los Deploy Previews de Netlify operan en `mode:'demo'`, sin conexión a los datos reales.
 
+
+## Actualización de producción — directorio V2 integrado
+
+**7 de diciembre de 2026, 22:58 UTC.** Siguiendo la autorización para continuar, se aplicó a Supabase `sefel-web` únicamente la migración aditiva `sefel_client_directory_v2_admin_only` (registrada en el historial de migraciones como versión `20261207225846`).
+
+- `public.list_registered_clients_v2` **ya existe en producción**. Devuelve 5 cuentas registradas en Auth, todas pendientes de confirmar correo. Solo devuelve nombre, correo, fecha de creación y estado de confirmación al administrador con sesión válida.
+- Prueba real posterior: administrador activo pudo consultar el directorio; operador activo, visitante y usuario sin permisos recibieron denegación. `anon` no tiene permiso de ejecución. Ningún cliente puede consultar el directorio administrativo.
+- Los datos antes y después se mantienen: 8 usuarios Auth, 0 perfiles en `cuenta_cliente`, 8 solicitudes y 2 registros de adjuntos. No se crearon ni confirmaron cuentas.
+- Reversión sin pérdida de datos: `docs/sql/rollback_directorio_clientes_v2.sql`. Solo elimina la función. El frontend corregido incluye fallback al directorio antiguo si vuelve a no existir.
+- El aviso de seguridad `authenticated_security_definer_function_executable` ahora incluye también esta nueva función porque la API permite invocarla bajo el rol `authenticated`. Es **intencional** para que el administrador pueda usarla; la función ejecuta una comprobación explícita `auth.uid()` e `is_admin()`, que se probó frente a usuarios no autorizados. No se han eliminado otros avisos del proyecto.
+- **La página principal todavía usa el frontend de `main`.** Solo se desplegó SQL de lectura. El frontend corregido del PR #25 sigue sin fusionarse, y la vista previa continúa en modo demostración.
+
+El resto de las migraciones de OTP, recuperación de folios, Word DOCX, snapshots y las funciones Edge nuevas **no están activas ni desplegadas por esta intervención**.
+
 ## Condiciones de integración aún necesarias
 
 **Estas acciones NO se han ejecutado en el proyecto productivo ni se completan con GitHub Actions por sí solas:**
 
-- **Directorio v2:** tras respaldo y revisión de permisos, desplegar `docs/sql/listado_clientes_v2_por_revisar.sql`. Con la versión actual del Supabase real, hay cinco cuentas Auth marcadas como clientes, ninguna confirmada y cero perfiles `cuenta_cliente`; el directorio v1 no puede mostrarlas.
+- **Directorio v2 (instalado):** la RPC ya está desplegada y sus permisos fueron comprobados. **Falta publicar el frontend** que la consulta para que el administrador vea las cinco cuentas pendientes. El directorio v1 continúa limitado.
 - **OTP de visitantes:** configurar Gmail OAuth y secretos Edge, dominio Turnstile autorizado, instalar las RPC privadas de desafío, cuotas y comprobantes, y habilitar las banderas del frontend/servidor de forma coordinada. No afirmar que los buzones son reales o verificados mientras la integración siga desactivada.
 - **Adjuntos DOCX:** actualizar restricción SQL, Edge y los MIME admitidos por el bucket privado antes de activar `allowQuoteDocx` y `ENABLE_QUOTE_DOCX` juntos. JPG/PNG/PDF permanecen habilitados.
 - **Confirmación e invitaciones:** probar recepción de email y apertura de enlaces con las cuentas del propietario. No confirmar artificialmente usuarios ni eliminar automáticamente cuentas Auth si falla una invitación.
@@ -29,7 +43,7 @@ Fecha: 7 de diciembre de 2026. Rama: `fix/validacion-cotizaciones-20261207`, PR 
 ## Orden de activación y reversión
 
 1. Revisar respaldos, estado de la versión publicada y CI del PR. Mantener sin modificar la página productiva mientras no esté validada.
-2. Desplegar la RPC del directorio de clientes y validar sus permisos con administrador/operador/cliente; no migrar usuarios a la fuerza.
+2. **Directorio V2 completado en la base de datos.** Confirmar, al publicar la interfaz, que la intranet muestre las cinco cuentas pendientes; no migrar usuarios a la fuerza.
 3. Desplegar coordinadamente las migraciones de comprobantes, OTP y contactos; configurar los secretos y conservar las banderas inicialmente desactivadas.
 4. Activar por fases los componentes dependientes y comprobar entrega de emails, adjuntos y reintentos usando registros de prueba identificables.
 5. Finalmente autorizar publicación del frontend y prueba manual. Si aparece un error, desactivar primero banderas de las funciones nuevas y volver al despliegue previo. **No borrar cotizaciones ni usuarios válidos para revertir cambios.**
