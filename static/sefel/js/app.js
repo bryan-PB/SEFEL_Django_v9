@@ -1420,7 +1420,7 @@
   $('upload-asset').addEventListener('click',uploadAsset);
   $('generate-code').addEventListener('click',generateCode);
  }
- function init(){
+ function configureQuoteFileTypes(){
   // No ofrecer Word antes de que Storage, Edge y PostgreSQL estén preparados.
   const quoteDocxEnabled=cfg.allowQuoteDocx===true;
   $('req-files').accept=quoteDocxEnabled
@@ -1428,8 +1428,11 @@
    : '.jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf';
   $('req-file-types').textContent=(quoteDocxEnabled?'JPG, PNG, PDF o Word (.docx)':'JPG, PNG o PDF')
    +' · máximo 10 MB por archivo · 3 archivos · 18 MB en total.';
+ }
+ function init(){
   initThemePicker();
   attachEvents();
+  configureQuoteFileTypes();
   document.querySelector('.demo-cleanup').hidden=!demo;
   $('login-recovery-panel').hidden=demo;
   $('login-register-toggle').hidden=demo;
