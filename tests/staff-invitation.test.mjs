@@ -153,3 +153,12 @@ test('errores mal formados y redirecciones externas se rechazan',()=>{
  assert.match(edge,/redirectTo=origin==='https:\/\/bryan-pb\.github\.io'/);
  assert.match(edge,/typeof body\.activo!=='boolean'/);
 });
+
+
+test('la interfaz comunica la revisión manual y evita reintentos peligrosos',()=>{
+ const app=readFileSync(new URL('../frontend_estatico/app.js',import.meta.url),'utf8');
+ const django=readFileSync(new URL('../static/sefel/js/app.js',import.meta.url),'utf8');
+ assert.equal(app,django);
+ assert.match(app,/failure\.reviewRequired=desc\?\.requiere_revision===true/);
+ assert.match(app,/No vuelvas a invitar ese correo hasta comprobar su estado en Supabase Auth y Personal autorizado/);
+});
