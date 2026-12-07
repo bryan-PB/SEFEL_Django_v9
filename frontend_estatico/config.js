@@ -8,5 +8,7 @@ window.SEFEL_CONFIG = {
   publishableKey: 'sb_publishable_lsCahSTXoTwQoC3NlBPY1g_1-LTYQdo',
   turnstileSiteKey: '',
   // NO activar hasta instalar RPC privadas, desplegar Edge Functions y probar Gmail en staging.
-  quoteEmailVerification: false
+  quoteEmailVerification: false,
+  // Solo activar tras instalar el SQL y Edge Functions de comprobantes en staging.
+  quoteReceiptRecovery: false
 };
