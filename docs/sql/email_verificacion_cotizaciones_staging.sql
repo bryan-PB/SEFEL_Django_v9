@@ -19,6 +19,23 @@ create table if not exists sefel_private.quote_email_challenge (
   submission_id uuid,
   consumed_at timestamptz
 );
+-- Compatibilidad con staging anterior: CREATE TABLE IF NOT EXISTS NO añade
+-- columnas a una tabla ya existente. Debemos migrarlas explícitamente.
+ALTER TABLE sefel_private.quote_email_challenge
+ ADD COLUMN IF NOT EXISTS prechecks smallint NOT NULL DEFAULT 0,
+ ADD COLUMN IF NOT EXISTS submission_id uuid;
+DO $upgrade$
+BEGIN
+ IF NOT EXISTS (
+  SELECT 1 FROM pg_catalog.pg_constraint
+  WHERE conrelid='sefel_private.quote_email_challenge'::regclass
+    AND conname='sefel_quote_email_prechecks_range'
+ ) THEN
+  ALTER TABLE sefel_private.quote_email_challenge
+   ADD CONSTRAINT sefel_quote_email_prechecks_range
+   CHECK (prechecks BETWEEN 0 AND 3);
+ END IF;
+END $upgrade$;
 alter table sefel_private.quote_email_challenge enable row level security;
 revoke all on sefel_private.quote_email_challenge from public, anon, authenticated;
 create index if not exists sefel_quote_otp_ip_created
