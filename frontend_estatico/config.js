@@ -6,5 +6,7 @@ window.SEFEL_CONFIG = {
   mode: 'live',
   supabaseUrl: 'https://jxnzolkwexymmtsypnix.supabase.co',
   publishableKey: 'sb_publishable_lsCahSTXoTwQoC3NlBPY1g_1-LTYQdo',
-  turnstileSiteKey: ''
+  turnstileSiteKey: '',
+  // NO activar hasta instalar RPC privadas, desplegar Edge Functions y probar Gmail en staging.
+  quoteEmailVerification: false
 };
