@@ -121,6 +121,100 @@ test('no muestra archivos de un proyecto anterior si cambió la selección duran
  assert.equal($('assets-list').innerHTML,'');
 });
 
+
+function deferred(){
+ let resolve;
+ const promise=new Promise(res=>{resolve=res;});
+ return {promise,resolve};
+}
+function authContext(sb){
+ const nodes=new Map();
+ const $=id=>{
+  if(!nodes.has(id))nodes.set(id,{hidden:false,textContent:'',value:'',classList:{toggle(){}}});
+  return nodes.get(id);
+ };
+ const ctx={
+  sb,demo:false,logged:false,staffRole:'consulta',staffName:'',staffEmail:'',
+  authViewCheckId:0,signupOpen:false,passwordFlow:null,
+  registeredClientsLoadId:0,previousAuthenticatedCheck:0,
+  $,
+  updateHeaderAccount(){},
+  setRoleControls(){},
+  refreshDashboard:async()=>{},
+  fetchStaff:()=>Promise.resolve(),
+  clearStaffPrivateState(){ctx.cleared=(ctx.cleared||0)+1;},
+ };
+ const begin=app.indexOf(' async function displayAuth(){');
+ const end=app.indexOf(' async function signIn(event){',begin);
+ assert.ok(begin>0&&end>begin);
+ const display=runInNewContext(app.slice(begin,end)+';displayAuth',ctx);
+ return {ctx,$,display};
+}
+
+test('un resultado antiguo de getUser no inicia sesión tras cerrar o cambiar de usuario',async()=>{
+ const getUser=deferred();
+ let staffQueries=0;
+ const {ctx,display}=authContext({
+  auth:{getUser:()=>getUser.promise},
+  from(){staffQueries++;throw Error('No debe consultar perfil antiguo');}
+ });
+ const pending=display();
+ ctx.authViewCheckId++;
+ getUser.resolve({data:{user:{id:'old-user',email:'old@example.test'}},error:null});
+ await pending;
+ assert.equal(staffQueries,0);
+ assert.equal(ctx.logged,false);
+ assert.equal(ctx.staffName,'');
+});
+
+test('la consulta de personal pendiente no restaura un administrador tras logout',async()=>{
+ const profile=deferred();
+ const {ctx,display}=authContext({
+  auth:{getUser:async()=>({data:{user:{id:'admin-id',email:'admin@example.test'}},error:null})},
+  from(){return {select(){return {eq(){return {maybeSingle:()=>profile.promise};}};}};}
+ });
+ const pending=display();
+ await Promise.resolve();
+ assert.equal(ctx.authViewCheckId,1);
+ ctx.authViewCheckId++;
+ profile.resolve({data:{nombre:'Administrador',rol:'administrador',activo:true},error:null});
+ await pending;
+ assert.equal(ctx.logged,false);
+ assert.equal(ctx.staffRole,'consulta');
+ assert.equal(ctx.staffEmail,'');
+});
+
+test('la creación pendiente del perfil cliente no sobreescribe otra sesión',async()=>{
+ const profile=deferred();
+ const {ctx,display}=authContext({
+  auth:{getUser:async()=>({data:{user:{id:'client-id',email:'client@example.test'}},error:null})},
+  from(){return {select(){return {eq(){return {maybeSingle:async()=>({data:null,error:null})};}};}};}
+ });
+ ctx.loadClientProfile=()=>profile.promise;
+ const pending=display();
+ await Promise.resolve();await Promise.resolve();await Promise.resolve();
+ ctx.authViewCheckId++;
+ profile.resolve({nombre:'Cliente autorizado'});
+ await pending;
+ assert.equal(ctx.logged,false);
+ assert.equal(ctx.staffEmail,'');
+ assert.equal(ctx.staffName,'');
+});
+
+test('la comprobación actual sí permite al administrador activo ingresar normalmente',async()=>{
+ const {ctx,display}=authContext({
+  auth:{getUser:async()=>({data:{user:{id:'admin-id',email:'admin@example.test'}},error:null})},
+  from(){return {select(){return {eq(){return {maybeSingle:async()=>({
+   data:{nombre:'Administradora de pruebas',rol:'administrador',activo:true},error:null
+  })};}};}};}
+ });
+ await display();
+ assert.equal(ctx.logged,true);
+ assert.equal(ctx.staffRole,'administrador');
+ assert.equal(ctx.staffName,'Administradora de pruebas');
+ assert.equal(ctx.staffEmail,'admin@example.test');
+});
+
 test('cambio de rol, desactivación y cierre de sesión invalidan la información privada',()=>{
  assert.match(app,/previousAuthorizedStaff&&\(!logged\|\|staffRole==='cliente'/);
  assert.match(app,/previousStaffRole!==staffRole\|\|previousStaffEmail!==staffEmail/);
