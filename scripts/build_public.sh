@@ -15,6 +15,25 @@ done
 rm -rf "$output_dir"
 mkdir -p "$output_dir"
 cp -a "$source_dir/." "$output_dir/"
+# Las vistas de PR usan datos locales: jamás apuntan a Auth/Storage productivo.
+if [[ "${CONTEXT:-}" == "deploy-preview" || "${CONTEXT:-}" == "branch-deploy" ]]; then
+  node - <<'PREVIEW'
+const fs = require('node:fs');
+const safeConfig = {
+  mode: 'demo',
+  supabaseUrl: '',
+  publishableKey: '',
+  turnstileSiteKey: '',
+  quoteEmailVerification: false,
+  quoteReceiptRecovery: false,
+  allowQuoteDocx: false
+};
+fs.writeFileSync('_public_dist/config.js',
+  '/* SEFEL preview sin conexión a datos reales. */\n'
+  + 'window.SEFEL_CONFIG = ' + JSON.stringify(safeConfig, null, 2) + ';\n');
+PREVIEW
+  echo 'Vista previa aislada: datos simulados, sin conexión a Supabase.'
+fi
 # La sitekey es pública; Netlify la incorpora al archivo que se publica.
 node - <<'NODE'
 const fs = require('node:fs');
