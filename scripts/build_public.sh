@@ -25,6 +25,18 @@ if (key && !/^[A-Za-z0-9_-]{10,200}$/.test(key)) {
 }
 fs.writeFileSync('_public_dist/turnstile-config.js',
   'window.SEFEL_CONFIG.turnstileSiteKey = ' + JSON.stringify(key) + ';\n');
+  
+// El mismo origen sirve para GitHub Pages en /SEFEL_Django_v9/ y Netlify en /.
+// Solo transformar la copia de distribución: no modificar los archivos
+// originales que utiliza GitHub Pages.
+const pagesPrefix='/SEFEL_Django_v9/';
+for(const filename of ['404.html','404-redirect.js']){
+  const output='_public_dist/'+filename;
+  const source=fs.readFileSync(output,'utf8');
+  if(!source.includes(pagesPrefix))throw new Error('Falta prefijo de Pages en '+filename);
+  fs.writeFileSync(output,source.split(pagesPrefix).join('/'));
+}
+
 NODE
 cat > "$output_dir/_headers" <<'HDR'
 /*
