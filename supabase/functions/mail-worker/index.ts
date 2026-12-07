@@ -55,9 +55,18 @@ Deno.serve(async(req:Request)=>{
  const fields=Deno.env.get('ENABLE_QUOTE_CONTACT_SNAPSHOTS')==='true'
   ? 'folio,comuna,prioridad,urgente,contacto_nombre,servicio:servicio_id(nombre),cliente:cliente_id(nombre)'
   : 'folio,comuna,prioridad,urgente,servicio:servicio_id(nombre),cliente:cliente_id(nombre)';
- const {data:request,error:re}=await sup.from('solicitud')
+ const {data:rawRequest,error:re}=await sup.from('solicitud')
   .select(fields).eq('id',item.solicitud_id).single();
  if(re)throw re;
+ if(!rawRequest)throw new Error('No se encontró la solicitud del correo.');
+ // El selector condicional no tiene un literal único para inferencia en PostgREST.
+ // Tipar los campos esperados sin asumir que la instantánea ya está migrada.
+ const request=rawRequest as unknown as {
+  folio:number;comuna:string;prioridad:string;urgente:boolean;
+  contacto_nombre?:string|null;
+  cliente:{nombre?:string}|null;
+  servicio:{nombre?:string}|null;
+ };
  const folio='SEF-'+String(request.folio).padStart(6,'0');
  // Las relaciones many-to-one regresan un objeto; tipar explícitamente la forma
  // tras la consulta para que Deno no infiera erróneamente arreglos.
