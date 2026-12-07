@@ -80,3 +80,18 @@ Estado: **código sin desplegar; pruebas con dobles simulados**. No se enviaron 
 La compensación automática que eliminaba cuentas de Auth se retiró de la rama. Si se pierde la respuesta de PostgreSQL, se puede desconocer temporalmente si el perfil se creó: una lectura seguida de un borrado tiene una condición de carrera y podría eliminar una identidad legítima. El procedimiento actual solo recupera el estado cuando se confirma el perfil exacto, o devuelve revisión manual; no realiza borrados.
 
 Pendiente para staging: ejecutar dos solicitudes de invitación simultáneas, retrasar respuestas de PostgreSQL y comprobar que solo un operador queda autorizado; ensayar también correo confirmado antes de finalizar la invitación. La consulta previa de perfiles no constituye una transacción atómica entre Auth y `administrador`.
+
+## Cierre adicional: información privada retenida en el navegador
+
+Se identificaron dos rutas que no estaban cubiertas por la limpieza de permisos:
+
+1. Los elementos `project-client` y `assets-project` conservaban nombres y correos de clientes, y nombres de proyectos, incluso después de borrar tablas y matrices de JavaScript. Ahora se vacían sus opciones y se restablecen los formularios administrativos; también se limpia el listado de archivos del proyecto, la búsqueda de clientes y los datos del panel de servicios.
+2. `renderAssets()` podía recibir una respuesta tardía con nombres de archivos privados y escribirlos en el DOM después de que el operador perdiera permisos o cambiara de proyecto. Ahora verifica la versión de autorización, el rol, el estado de sesión y el proyecto actualmente seleccionado **después de recibir la respuesta**.
+
+Se encontró además una carrera al restaurar sesiones de Auth: una comprobación de personal que comenzó antes de `SIGNED_OUT` podía devolver un perfil activo después del cierre de sesión. Se añadió `authViewCheckId`, que invalida verificaciones anteriores al entrar, salir o recuperar una sesión. La comprobación de Auth obtiene el perfil en variables locales y **solo publica el estado global si ninguna operación más reciente lo invalidó**. El cierre de sesión borra inmediatamente los datos privados mientras espera a Supabase.
+
+`tests/staff-revocation.test.mjs` reproduce estas carreras con promesas controladas: respuesta tardía de archivos tras revocación, cambio de proyecto durante consulta, respuestas atrasadas de `getUser`, perfil de administrador y creación de perfil cliente, además de verificar que un administrador activo sigue iniciando sesión normalmente. Se actualizaron las pruebas existentes de sesión, roles y saludo para incluir la versión de autorización.
+
+**Límite:** estas medidas evitan la reexposición accidental desde el DOM o la memoria del frontend, pero no pueden borrar descargas ya guardadas ni invalidan por sí mismas un token JWT. La autorización del backend y las políticas RLS continúan siendo la protección principal.
+
+No se modificaron las políticas ni los datos de Supabase durante estas correcciones.
