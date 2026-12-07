@@ -96,23 +96,34 @@
     if(end<0||u16(end+4)!==0||u16(end+6)!==0)return false;
     const count=u16(end+10),length=u32(end+12),offset=u32(end+16);
     if(count===0||count>4096||count!==u16(end+8)||!length||offset+length!==end)return false;
-    let pos=offset,total=0,hasTypes=false,hasDoc=false;
+    let pos=offset,total=0,hasTypes=false,hasDoc=false,hasRels=false;
+    const seen=new Set();
     for(let n=0;n<count;n++){
       if(pos+46>end||u32(pos)!==0x02014b50)return false;
-      const flags=u16(pos+8),method=u16(pos+10),original=u32(pos+24);
+      const flags=u16(pos+8),method=u16(pos+10),compressed=u32(pos+20),original=u32(pos+24);
       const nameLen=u16(pos+28),extraLen=u16(pos+30),commentLen=u16(pos+32),local=u32(pos+42);
       if((flags&1)!==0||![0,8].includes(method)||nameLen===0||nameLen>512||
-         original===0xffffffff||local+30>offset||u32(local)!==0x04034b50)return false;
+         compressed===0xffffffff||original===0xffffffff||
+         local+30>offset||u32(local)!==0x04034b50)return false;
       if(pos+46+nameLen+extraLen+commentLen>end)return false;
       const name=String.fromCharCode(...bytes.subarray(pos+46,pos+46+nameLen));
+      const localNameLen=u16(local+26),localExtraLen=u16(local+28);
+      const dataStart=local+30+localNameLen+localExtraLen;
+      if(seen.has(name)||name.startsWith('/')||name.includes('..')||name.includes('\\')||
+         u16(local+6)!==flags||u16(local+8)!==method||localNameLen!==nameLen||
+         dataStart+compressed>offset)return false;
+      for(let i=0;i<nameLen;i++)
+        if(bytes[local+30+i]!==bytes[pos+46+i])return false;
+      seen.add(name);
       if(name==='[Content_Types].xml')hasTypes=true;
+      if(name==='_rels/.rels')hasRels=true;
       if(name==='word/document.xml')hasDoc=true;
       if(name.toLowerCase().includes('vbaproject.bin'))return false;
       total+=original;
       if(total>64*1024*1024)return false;
       pos+=46+nameLen+extraLen+commentLen;
     }
-    return pos===end&&hasTypes&&hasDoc;
+    return pos===end&&hasTypes&&hasRels&&hasDoc;
   }
   async function verifyFile(file,{imageOnly=false,allowWebp=false}={}) {
     const docx=/\.docx$/i.test(file?.name||'');
