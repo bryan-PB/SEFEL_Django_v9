@@ -85,6 +85,35 @@
   };
   const service = (v) => ({nombre:title(v.nombre,'servicio'),descripcion:description(v.descripcion,{minimum:20,words:3,maximum:200,label:'descripción del servicio'})});
   const imageSignatures={'image/jpeg': [255,216,255],'image/png':[137,80,78,71,13,10,26,10],'image/webp':[82,73,70,70]};
+  function validDocxArchive(bytes){
+    if(bytes.length<120||bytes.length>10485760)return false;
+    const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    const u16=i=>v.getUint16(i,true),u32=i=>v.getUint32(i,true);
+    if(u32(0)!==0x04034b50)return false;
+    let end=-1;
+    for(let i=bytes.length-22;i>=Math.max(0,bytes.length-65557);i--)
+      if(u32(i)===0x06054b50&&i+22+u16(i+20)===bytes.length){end=i;break;}
+    if(end<0||u16(end+4)!==0||u16(end+6)!==0)return false;
+    const count=u16(end+10),length=u32(end+12),offset=u32(end+16);
+    if(count===0||count>4096||count!==u16(end+8)||!length||offset+length!==end)return false;
+    let pos=offset,total=0,hasTypes=false,hasDoc=false;
+    for(let n=0;n<count;n++){
+      if(pos+46>end||u32(pos)!==0x02014b50)return false;
+      const flags=u16(pos+8),method=u16(pos+10),original=u32(pos+24);
+      const nameLen=u16(pos+28),extraLen=u16(pos+30),commentLen=u16(pos+32),local=u32(pos+42);
+      if((flags&1)!==0||![0,8].includes(method)||nameLen===0||nameLen>512||
+         original===0xffffffff||local+30>offset||u32(local)!==0x04034b50)return false;
+      if(pos+46+nameLen+extraLen+commentLen>end)return false;
+      const name=String.fromCharCode(...bytes.subarray(pos+46,pos+46+nameLen));
+      if(name==='[Content_Types].xml')hasTypes=true;
+      if(name==='word/document.xml')hasDoc=true;
+      if(name.toLowerCase().includes('vbaproject.bin'))return false;
+      total+=original;
+      if(total>64*1024*1024)return false;
+      pos+=46+nameLen+extraLen+commentLen;
+    }
+    return pos===end&&hasTypes&&hasDoc;
+  }
   async function verifyFile(file,{imageOnly=false,allowWebp=false}={}) {
     const docx=/\.docx$/i.test(file?.name||'');
     const docxMime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -97,22 +126,9 @@
     if(!docx && !allowedExt[fileMime]?.test(file.name))return 'La extensión no coincide con el tipo del archivo.';
     const head=new Uint8Array(await file.slice(0,16).arrayBuffer());
     const tail=new Uint8Array(await file.slice(Math.max(0,file.size-1024)).arrayBuffer());
-    if(docx) {
-      if(imageOnly || ![80,75,3,4].every((b,i)=>head[i]===b)) return 'El documento Word no es un archivo DOCX válido.';
-      const archive=new Uint8Array(await file.arrayBuffer());
-      const hasBytes=needle=>{
-        const pattern=new TextEncoder().encode(needle);
-        outer: for(let i=0;i<=archive.length-pattern.length;i++){
-          for(let j=0;j<pattern.length;j++)if(archive[i+j]!==pattern[j])continue outer;
-          return true;
-        }
-        return false;
-      };
-      let eocd=false;
-      for(let i=archive.length-22;i>=Math.max(0,archive.length-65557);i--)
-        if(archive[i]===80&&archive[i+1]===75&&archive[i+2]===5&&archive[i+3]===6){eocd=true;break;}
-      if(!eocd || !hasBytes('[Content_Types].xml') || !hasBytes('word/document.xml') || hasBytes('word/vbaProject.bin'))
-        return 'El DOCX está incompleto, no parece Word o contiene macros no admitidas.';
+    if(docx){
+      if(imageOnly || !validDocxArchive(new Uint8Array(await file.arrayBuffer())))
+        return 'El archivo DOCX no tiene estructura de documento Word válida o contiene contenido no admitido.';
       return null;
     }
     if(file.type==='image/webp'){
