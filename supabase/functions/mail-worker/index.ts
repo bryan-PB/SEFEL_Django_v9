@@ -52,7 +52,12 @@ Deno.serve(async(req:Request)=>{
  try{
  const {data:request,error:re}=await sup.from('solicitud').select('folio,comuna,prioridad,urgente,contacto_nombre,servicio:servicio_id(nombre),cliente:cliente_id(nombre)').eq('id',item.solicitud_id).single();if(re)throw re;
  const folio='SEF-'+String(request.folio).padStart(6,'0');
- const name=request.contacto_nombre||request.cliente?.nombre||'cliente',service=request.servicio?.nombre||'Servicio';
+ // Las relaciones many-to-one regresan un objeto; tipar explícitamente la forma
+ // tras la consulta para que Deno no infiera erróneamente arreglos.
+ const contact=request.cliente as unknown as {nombre?:string}|null;
+ const selectedService=request.servicio as unknown as {nombre?:string}|null;
+ const name=request.contacto_nombre||contact?.nombre||'cliente';
+ const service=selectedService?.nombre||'Servicio';
  const {subject,text,html}=renderNotification({tipo:item.tipo,folio,nombre:name,servicio:service,comuna:request.comuna,prioridad:request.prioridad,urgente:request.urgente});
  const messageId=await send(bearer,item.destinatario,subject,text,html);
  const {error:ue}=await sup.from('notificacion').update({estado:'enviada',enviada_en:new Date().toISOString(),actualizado_en:new Date().toISOString(),respuesta:'Gmail id '+messageId}).eq('id',item.id);if(ue)throw ue;sent++;
