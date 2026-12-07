@@ -575,6 +575,8 @@
    logged=false;staffRole='consulta';staffName='';staffEmail='';
    updateHeaderAccount();
    $('admin-block').hidden=true;$('client-block').hidden=true;
+   $('operator-password-panel').hidden=true;
+   $('account-page-intro').hidden=false;
    $('login-block').hidden=false;
    message('No se pudo verificar tu autorización. Por seguridad se ocultó la información privada. Comprueba la conexión y vuelve a ingresar.','error');
   }finally{staffRecheckInFlight=false;}
