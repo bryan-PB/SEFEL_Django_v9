@@ -26,7 +26,7 @@
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
- let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0,staffAccessEpoch=0,staffRecheckInFlight=false,lastStaffRecheck=0; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
+ let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0,staffAccessEpoch=0,staffRecheckInFlight=false,lastStaffRecheck=0,lastConfirmationResendAt=0; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
  function currentServices(){return demo?data.services:liveServices;}
@@ -507,10 +507,11 @@
    });
    if(error)throw error;
    signupOpen=false;$('client-register-form').reset();clearClientRegisterErrors();
+   $('login-email').value=email;
    $('client-register-block').hidden=true;$('login-block').hidden=false;
    const registeredNotice=result?.session
     ? 'Tu cuenta de SEFEL está activa. Ya puedes acceder.'
-    : 'Registro recibido. Si tu dirección requiere confirmación, revisa tu correo y sigue el enlace de SEFEL.';
+    : 'Registro recibido. Confirma tu correo antes de iniciar sesión. Si no llega el mensaje, puedes reenviar la confirmación desde esta pantalla.';
    $('login-registration-feedback').textContent=registeredNotice;
    showToast(registeredNotice,result?.session?'success':'info');
    if(result?.session)await displayAuth();
@@ -664,6 +665,31 @@
    feedback.textContent='Si el correo corresponde a una cuenta, recibirás un enlace para establecer tu contraseña. Revisa también Spam.';
   }catch(e){console.warn('Restablecimiento de contraseña:',formatError(e));feedback.textContent='No se pudo solicitar el enlace. Revisa la configuración de correos de Supabase.';}
   finally{button.disabled=false;}
+ }
+ async function resendSignupConfirmation(){
+  // Supabase Auth envía el correo y aplica límites del servidor.
+  // El límite local evita pulsaciones repetidas y no revela cuentas existentes.
+  if(demo||!sb)return;
+  const email=V.t($('login-email').value).toLowerCase();
+  const validation=V.email(email);
+  const feedback=$('login-recovery-feedback');
+  if(validation){feedback.textContent=validation;$('login-email').focus();return;}
+  if(Date.now()-lastConfirmationResendAt<60000){
+   feedback.textContent='Ya solicitaste un envío. Comprueba tu correo y espera un minuto antes de intentarlo otra vez.';
+   return;
+  }
+  const button=$('login-resend-confirmation');
+  button.disabled=true;lastConfirmationResendAt=Date.now();
+  feedback.textContent='Solicitando correo de confirmación…';
+  try{
+   const {error}=await sb.auth.resend({
+    type:'signup',email,options:{emailRedirectTo:location.origin+location.pathname}
+   });
+   if(error)throw error;
+   feedback.textContent='Si existe una cuenta pendiente de confirmación para ese correo, recibirás un enlace. Revisa también Spam.';
+  }catch(_error){
+   feedback.textContent='No fue posible tramitar el envío. Revisa tu conexión o inténtalo más tarde.';
+  }finally{button.disabled=false;}
  }
  async function signOut(){
   if(!demo&&sb)await sb.auth.signOut();
@@ -1114,9 +1140,11 @@
   const params={p_search:registeredClientsSearch,p_limit:pageSize+1,p_offset:registeredClientsPage*pageSize};
   let {data,error}=await sb.rpc('list_registered_clients_v2',params);
   let hasConfirmationStatus=!error;
+  let legacyDirectory=false;
   if(error?.code==='PGRST202'){
    ({data,error}=await sb.rpc('list_registered_clients',params));
    hasConfirmationStatus=false;
+   legacyDirectory=true;
   }
   if(seq!==registeredClientsLoadId||!logged||staffRole!=='administrador')return;
   if(error){
@@ -1129,13 +1157,17 @@
   const hasMore=records.length>pageSize;
   body.innerHTML=visible.map(record=>
    `<tr><td>${escapeHtml(record.nombre||'—')}</td><td>${escapeHtml(record.correo||'—')}</td><td>${escapeHtml(fdate(record.registrado_en))}</td><td>${hasConfirmationStatus?(record.confirmado?'Confirmada':'Pendiente de confirmación'):'No disponible'}</td></tr>`
-  ).join('')||'<tr><td colspan="4">No hay cuentas de clientes registradas que coincidan con la búsqueda.</td></tr>';
+  ).join('')||(legacyDirectory
+   ?'<tr><td colspan="4">El listado antiguo no muestra las cuentas pendientes de confirmar. Habilita el directorio completo para verlas.</td></tr>'
+   :'<tr><td colspan="4">No hay cuentas de clientes registradas que coincidan con la búsqueda.</td></tr>');
   prev.disabled=registeredClientsPage===0;
   next.disabled=!hasMore;
   $('registered-clients-page-label').textContent=visible.length
    ?'Mostrando '+(registeredClientsPage*pageSize+1)+'–'+(registeredClientsPage*pageSize+visible.length)
    :'Sin resultados';
-  feedback.textContent='Solo cuentas registradas. Las fichas de cotizaciones no aparecen aquí.';
+  feedback.textContent=legacyDirectory
+   ?'Directorio parcial: la consulta actual solo muestra perfiles creados tras confirmar el correo. Los registros pendientes estarán visibles al activar la versión completa.'
+   :'Solo cuentas registradas. Las fichas de cotizaciones no aparecen aquí.';
  }
  async function fetchStaff(){
   if(!logged||staffRole!=='administrador')return;
@@ -1376,6 +1408,7 @@
    if($('client-register-consent').checked)$('client-register-feedback').textContent='';
   });
   $('login-recovery').addEventListener('click',()=>requestPasswordRecovery());
+  $('login-resend-confirmation').addEventListener('click',()=>resendSignupConfirmation());
   $('demo-login').addEventListener('click',()=>{logged=true;staffRole=$('demo-role-select').value;displayAuth().catch(e=>message(formatError(e)));});
   for(const id of ['logout','client-logout'])$(id).addEventListener('click',async()=>{const approved=await showSefelDialog({title:'¿Cerrar sesión?',message:'Vas a salir de tu cuenta SEFEL. Para volver a ingresar necesitarás tu correo y contraseña.',actionLabel:'Cerrar sesión',kind:'info'});if(!approved)return;try{await signOut();await showSefelDialog({title:'Sesión cerrada',message:'Tu sesión en SEFEL se cerró correctamente.',actionLabel:'Aceptar',kind:'success',notice:true});}catch(e){message(formatError(e));}});
   $('staff-invite-form').addEventListener('submit',inviteStaff);
