@@ -143,9 +143,32 @@
   }
   if(!admin&&currentTab!=='solicitudes')showAdminTab('solicitudes');
  }
+ let toastTimer=null;
+ function showToast(text,type='error'){
+  let box=$('sefel-toast');
+  if(!box){
+   box=document.createElement('div');box.id='sefel-toast';box.className='sefel-toast';
+   box.setAttribute('role','status');box.setAttribute('aria-live','polite');
+   const content=document.createElement('span');content.className='sefel-toast-content';
+   const close=document.createElement('button');close.type='button';close.className='sefel-toast-close';
+   close.textContent='×';close.setAttribute('aria-label','Cerrar notificación');
+   close.addEventListener('click',()=>{box.hidden=true;clearTimeout(toastTimer);});
+   box.append(content,close);document.body.appendChild(box);
+  }
+  box.querySelector('.sefel-toast-content').textContent=text;
+  box.className='sefel-toast '+type;
+  box.hidden=false;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{box.hidden=true;},6500);
+ }
  function message(text,type='error',id='global-alert'){
-  const x=$(id);x.textContent=text;x.hidden=false;x.className=`alert ${type}`;
-  if(id==='global-alert')x.scrollIntoView({behavior:'smooth',block:'center'});
+  const x=$(id);
+  if(id==='global-alert'||id==='form-result'){
+   if(x){x.hidden=true;x.textContent='';}
+   showToast(text,type);
+   return;
+  }
+  if(x){x.textContent=text;x.hidden=false;x.className='alert '+type;}
  }
  function clearMessage(id='global-alert'){$(id).hidden=true;$(id).textContent='';}
  const dateNow=()=>new Date().toISOString();
@@ -181,7 +204,7 @@
  }
  function validateClient(v,files){
   const e={};
-  e.nombre=V.name(v.nombre);
+  e.nombre=V.clientName(v.nombre);
   e.correo=V.email(v.correo);
   e.correo_confirmacion=V.confirmEmail(v.correo,v.correo_confirmacion);
   if(!v.correo_confirmacion)e.correo_confirmacion='Repite tu correo para evitar errores.';
@@ -195,10 +218,11 @@
   if(v.corporativo&&!rutOk(v.rut_empresa))e.rut_empresa='RUT inválido: revisa el dígito verificador.';
   if(v.corporativo)e.razon_social=V.company(v.razon_social);
   if(!v.acepta_datos)e.acepta_datos='Debes aceptar el tratamiento de datos.';
-  const validTypes=['image/jpeg','image/png','application/pdf'];
+  const validTypes=['image/jpeg','image/png','application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
   if(files.length>3)e.archivos='Se permiten hasta 3 archivos.';
   if(files.reduce((total,f)=>total+f.size,0)>18*1048576)e.archivos='Máximo 18 MB de archivos en total.';
-  for(const file of files){if(file.size===0||file.size>10*1048576)e.archivos='Cada archivo debe tener un máximo de 10 MB.';if(!validTypes.includes(file.type)||!/\.(png|jpe?g|pdf)$/i.test(file.name))e.archivos='Solo JPG, PNG y PDF.';}
+  for(const file of files){if(file.size===0||file.size>10*1048576)e.archivos='Cada archivo debe tener un máximo de 10 MB.';if(!validTypes.includes(file.type) && !( /\.docx$/i.test(file.name) && ['', 'application/zip','application/octet-stream'].includes(file.type)))e.archivos='Solo JPG, PNG, PDF o DOCX.';
+   if(!/\.(png|jpe?g|pdf|docx)$/i.test(file.name))e.archivos='Solo JPG, PNG, PDF o DOCX.';}
   return Object.fromEntries(Object.entries(e).filter(([,m])=>!!m));
  }
  async function initCommunes(){
@@ -428,7 +452,11 @@
    if(error)throw error;
    signupOpen=false;$('client-register-form').reset();clearClientRegisterErrors();
    $('client-register-block').hidden=true;$('login-block').hidden=false;
-   $('login-registration-feedback').textContent='Si la cuenta requiere confirmación, revisa tu correo y abre el enlace de SEFEL. Después podrás entrar con tu contraseña.';
+   const registeredNotice=result?.session
+    ? 'Tu cuenta de SEFEL está activa. Ya puedes acceder.'
+    : 'Registro recibido. Si tu dirección requiere confirmación, revisa tu correo y sigue el enlace de SEFEL.';
+   $('login-registration-feedback').textContent=registeredNotice;
+   showToast(registeredNotice,result?.session?'success':'info');
    if(result?.session)await displayAuth();
   }catch(error){feedback.textContent='No fue posible completar el registro. '+formatError(error);}
   finally{button.disabled=false;}
