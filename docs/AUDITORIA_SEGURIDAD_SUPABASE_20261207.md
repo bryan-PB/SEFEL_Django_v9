@@ -64,12 +64,19 @@ Hallazgo de código: la invitación original enviaba primero el correo con `auth
 
 Corrección preparada en rama:
 - `supabase/functions/_shared/staff-invitation.ts` verifica que Auth devuelva una invitación realmente nueva, no una cuenta preexistente ni una cuenta ya confirmada.
-- Si guardar `administrador` falla, la función vuelve a consultar Auth y verifica fecha de creación, invitación, correo, que nunca haya iniciado sesión y ausencia de perfiles en `administrador` y `cuenta_cliente`.
-- **Solo si todas las comprobaciones son satisfactorias**, puede eliminar esa cuenta recién invitada para permitir un nuevo intento. Si alguna comprobación falla o la eliminación falla, nunca borra la cuenta y devuelve un aviso de **revisión manual**.
+- Antes de conceder permisos, comprueba que Auth devolvió una invitación nueva y que el usuario no tiene perfil en `administrador` ni en `cuenta_cliente`.
+- Si guardar `administrador` parece fallar, vuelve a consultar el perfil: si la fila correcta ya existe (mismo usuario, correo, nombre y rol operador activo), reconoce que la operación fue completada aunque se perdiera la respuesta.
+- **No borra automáticamente ninguna cuenta de Supabase Auth.** Si no puede comprobar el resultado definitivo, muestra **revisión manual** y advierte que no se debe enviar otra invitación a ese correo hasta investigar. Esto elimina una condición de carrera entre la verificación del perfil y su eliminación.
 - `set_active` exige un booleano real y confirma que la actualización del operador afectó un registro. No puede activar administradores ni otros tipos de usuario.
 - La invitación redirige solamente al origen que está en la lista de sitios permitidos. Esto permite staging sin una redirección automática a la página de producción.
-- `tests/staff-invitation.test.mjs` incluye escenarios de éxito, Auth fallido, error PostgreSQL, rollback seguro, usuario preexistente, cuenta cliente y verificación imposible.
+- `tests/staff-invitation.test.mjs` incluye escenarios de éxito, Auth fallido, error PostgreSQL, fallos parciales, comprobación de registros ya creados, usuario preexistente, cuenta cliente y verificación imposible.
 
 **Procedimiento de revisión manual (sin alterar automáticamente cuentas):** comparar la identidad en Supabase Auth con el registro de Personal autorizado, comprobar si corresponde a una invitación pendiente y no a una cuenta de cliente, revisar confirmación de correo y registros de intentos de acceso, y decidir si se debe reenviar invitación o realizar una reparación administrativa controlada. Nunca convertir automáticamente una cuenta registrada de cliente en operador solo porque el correo coincida.
 
 Estado: **código sin desplegar; pruebas con dobles simulados**. No se enviaron invitaciones reales ni se eliminaron usuarios de producción en esta etapa.
+
+### Ajuste de seguridad del 7 de diciembre de 2026
+
+La compensación automática que eliminaba cuentas de Auth se retiró de la rama. Si se pierde la respuesta de PostgreSQL, se puede desconocer temporalmente si el perfil se creó: una lectura seguida de un borrado tiene una condición de carrera y podría eliminar una identidad legítima. El procedimiento actual solo recupera el estado cuando se confirma el perfil exacto, o devuelve revisión manual; no realiza borrados.
+
+Pendiente para staging: ejecutar dos solicitudes de invitación simultáneas, retrasar respuestas de PostgreSQL y comprobar que solo un operador queda autorizado; ensayar también correo confirmado antes de finalizar la invitación. La consulta previa de perfiles no constituye una transacción atómica entre Auth y `administrador`.
