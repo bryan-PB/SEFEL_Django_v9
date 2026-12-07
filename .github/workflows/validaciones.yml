@@ -6,6 +6,7 @@ on:
       - 'core/templates/core/index.html'
       - 'scripts/build_public.sh'
       - 'tests/deploy-readiness.test.mjs'
+      - 'tests/deploy-preview-isolation.test.mjs'
       - 'static/sefel/js/**'
       - 'supabase/functions/**'
       - 'tests/validaciones_chile.test.mjs'
@@ -36,3 +37,7 @@ jobs:
         run: bash scripts/build_public.sh
       - name: Pruebas de validación, archivos y publicación
         run: node --experimental-strip-types --test tests/validaciones_chile.test.mjs tests/email-otp.test.mjs tests/quote-recovery.test.mjs tests/solicitud-contacto-snapshot.test.mjs tests/staff-revocation.test.mjs tests/staff-invitation.test.mjs tests/deploy-readiness.test.mjs
+      - name: Probar vista previa aislada sin credenciales productivas
+        run: |
+          CONTEXT=deploy-preview bash scripts/build_public.sh
+          node --test tests/deploy-preview-isolation.test.mjs
