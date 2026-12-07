@@ -55,3 +55,21 @@ Referencias:
 - https://supabase.com/docs/guides/storage/serving/downloads
 - https://supabase.com/docs/guides/storage/cdn/smart-cdn
 - https://supabase.com/docs/guides/database/postgres/row-level-security
+
+## Invitaciones de operadores: Auth y Personal autorizado
+
+Hallazgo de código: la invitación original enviaba primero el correo con `auth.admin.inviteUserByEmail` y luego intentaba crear una fila en `public.administrador`. Si fallaba la segunda operación, el usuario podía quedar creado en Auth, sin acceso a Personal autorizado. El envío del enlace no garantiza su recepción.
+
+**Revisión de producción de solo lectura (7 de diciembre de 2026):** se contaron tres cuentas ligadas a `administrador`, sin invitaciones con `invited_at` y sin perfil de personal o cliente. Esta comprobación agregada no identifica ni modifica cuentas y no demuestra que el inicio de sesión de todos los operadores sea correcto.
+
+Corrección preparada en rama:
+- `supabase/functions/_shared/staff-invitation.ts` verifica que Auth devuelva una invitación realmente nueva, no una cuenta preexistente ni una cuenta ya confirmada.
+- Si guardar `administrador` falla, la función vuelve a consultar Auth y verifica fecha de creación, invitación, correo, que nunca haya iniciado sesión y ausencia de perfiles en `administrador` y `cuenta_cliente`.
+- **Solo si todas las comprobaciones son satisfactorias**, puede eliminar esa cuenta recién invitada para permitir un nuevo intento. Si alguna comprobación falla o la eliminación falla, nunca borra la cuenta y devuelve un aviso de **revisión manual**.
+- `set_active` exige un booleano real y confirma que la actualización del operador afectó un registro. No puede activar administradores ni otros tipos de usuario.
+- La invitación redirige solamente al origen que está en la lista de sitios permitidos. Esto permite staging sin una redirección automática a la página de producción.
+- `tests/staff-invitation.test.mjs` incluye escenarios de éxito, Auth fallido, error PostgreSQL, rollback seguro, usuario preexistente, cuenta cliente y verificación imposible.
+
+**Procedimiento de revisión manual (sin alterar automáticamente cuentas):** comparar la identidad en Supabase Auth con el registro de Personal autorizado, comprobar si corresponde a una invitación pendiente y no a una cuenta de cliente, revisar confirmación de correo y registros de intentos de acceso, y decidir si se debe reenviar invitación o realizar una reparación administrativa controlada. Nunca convertir automáticamente una cuenta registrada de cliente en operador solo porque el correo coincida.
+
+Estado: **código sin desplegar; pruebas con dobles simulados**. No se enviaron invitaciones reales ni se eliminaron usuarios de producción en esta etapa.
