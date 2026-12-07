@@ -127,6 +127,15 @@ BEGIN
    RETURN v_previous.response || jsonb_build_object('replayed',true);
  END IF;
 
+ -- Solo puede consumirse un código previamente validado para ESTA solicitud.
+ -- Esto impide reutilizar un código correcto para varias cargas de adjuntos.
+ IF NOT EXISTS (
+  SELECT 1 FROM sefel_private.quote_email_challenge
+  WHERE id=p_challenge_id AND email_hash=p_email_hash
+    AND submission_id=p_id AND prechecks>0
+ ) THEN
+   RETURN jsonb_build_object('verification_status','invalid');
+ END IF;
  v_status=public.sefel_quote_email_consume(
    p_challenge_id,p_email_hash,p_code_hash,p_rate_hash
  );
