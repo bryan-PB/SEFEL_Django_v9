@@ -45,6 +45,8 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f tests/sql/fixtures.sql
       - name: Aplicar SQL DOCX y contactos
         run: psql -v ON_ERROR_STOP=1 -f docs/sql/activar_adjuntos_docx_staging.sql
+      - name: Simular tabla OTP antigua con intentos existentes
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/otp-legacy-fixture.sql
       - name: Aplicar SQL OTP privado
         run: psql -v ON_ERROR_STOP=1 -f docs/sql/email_verificacion_cotizaciones_staging.sql
       - name: Aplicar SQL recibos de cotización
@@ -58,6 +60,8 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f docs/sql/email_verificacion_cotizaciones_staging.sql
           psql -v ON_ERROR_STOP=1 -f docs/sql/recuperacion_cotizacion_staging.sql
           psql -v ON_ERROR_STOP=1 -f docs/sql/listado_clientes_v2_por_revisar.sql
+      - name: Comprobar conservación de desafíos OTP previos
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/otp-upgrade.test.sql
       - name: Ejecutar contratos SQL completos
         run: psql -v ON_ERROR_STOP=1 -f tests/sql/contracts.sql
       - name: Verificar envíos concurrentes e idempotencia
