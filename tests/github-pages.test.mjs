@@ -8,7 +8,7 @@ const frontend=read('frontend_estatico/app.js');
 const django=read('static/sefel/js/app.js');
 const turnstile=read('frontend_estatico/turnstile-config.js');
 const core=read('supabase/functions/_shared/core.ts');
-const invite=read('supabase/functions/staff-management/index.ts');
+const invite=read('supabase/functions/staff-management/handler.ts');
 const submit=read('supabase/functions/submit-request/index.ts');
 
 test('Netlify, Django y GitHub Pages mantienen un mismo flujo de autenticación',()=>{
