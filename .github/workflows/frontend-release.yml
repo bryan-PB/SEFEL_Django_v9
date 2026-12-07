@@ -1,0 +1,42 @@
+name: SEFEL Frontend Release Gate
+on:
+  push:
+    branches:
+      - release/frontend-seguro-clientes-v2-20261207
+  pull_request:
+    paths:
+      - 'frontend_estatico/**'
+      - 'static/sefel/**'
+      - 'core/templates/core/index.html'
+      - 'scripts/build_public.sh'
+      - 'tests/frontend-*.test.mjs'
+      - 'tests/client-confirmation.test.mjs'
+      - 'tests/deploy-preview-isolation.test.mjs'
+      - 'tests/quote-submit-safety.test.mjs'
+      - '.github/workflows/frontend-release.yml'
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirmar sintaxis JavaScript
+        run: |
+          node --check frontend_estatico/app.js
+          node --check frontend_estatico/validaciones.js
+      - name: Ejecutar regresiones de cuentas y cotizaciones
+        run: node --experimental-strip-types --test tests/client-confirmation.test.mjs tests/quote-submit-safety.test.mjs tests/registered-client-directory.test.mjs tests/auth-session.test.mjs tests/client-roles.test.mjs tests/header-account.test.mjs
+      - name: Construir distribución live compatible
+        env:
+          CONTEXT: production
+        run: bash scripts/build_public.sh
+      - name: Validar contrato de publicación live y 404
+        run: node --test tests/frontend-release-readiness.test.mjs tests/frontend-live-config.test.mjs
+      - name: Construir vista previa sin conexión productiva
+        env:
+          CONTEXT: deploy-preview
+        run: bash scripts/build_public.sh
+      - name: Confirmar aislamiento de Netlify Preview
+        run: node --test tests/deploy-preview-isolation.test.mjs

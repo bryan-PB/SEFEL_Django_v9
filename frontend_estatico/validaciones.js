@@ -10,6 +10,8 @@
     if(s.length<5 || s.length>120) return 'Escribe nombre y apellido (entre 5 y 120 caracteres).';
     if(!/^[\p{L}\p{M}]+(?:[ .’'\-][\p{L}\p{M}]+)*$/u.test(s) || s.split(/\s+/).length<2 || letters(s)<4)
       return 'El nombre debe contener nombre y apellido con letras, sin números ni símbolos.';
+    if(/([\p{L}])\1{3,}/iu.test(s) || lowQuality(s))
+      return 'Revisa el nombre: contiene patrones de relleno o repeticiones poco habituales.';
     return null;
   };
   // Registro de clientes: detectar nombres de relleno además de exigir nombre y apellido.
@@ -34,9 +36,12 @@
   };
   const confirmEmail = (first,second) => t(first).toLowerCase()===t(second).toLowerCase() ? null : 'Los dos correos deben coincidir.';
   const phone = raw => {
-    const s=t(raw), d=s.replace(/\D/g,'');
-    if(!/^\+?[0-9 ()\-]+$/.test(s) || d.length<8 || d.length>15 || /^(\d)\1+$/.test(d))
-      return 'Ingresa un teléfono de 8 a 15 dígitos, sin letras.';
+    const s=t(raw), compact=s.replace(/[\s()\-]/g,'');
+    if(!/^\+?\d+$/.test(compact)) return 'Usa solo números, espacios, guiones y el prefijo +56.';
+    const national=compact.startsWith('+56')?compact.slice(3):compact.startsWith('56')&&compact.length===11?compact.slice(2):compact;
+    if(!/^[2-9]\d{8}$/.test(national) || /(\d)\1{7,}/.test(national) ||
+       ['123456789','987654321','000000000'].includes(national))
+      return 'Ingresa un teléfono chileno válido de 9 dígitos, con +56 opcional.';
     return null;
   };
   const title = (raw,type='proyecto') => {
@@ -80,14 +85,64 @@
   };
   const service = (v) => ({nombre:title(v.nombre,'servicio'),descripcion:description(v.descripcion,{minimum:20,words:3,maximum:200,label:'descripción del servicio'})});
   const imageSignatures={'image/jpeg': [255,216,255],'image/png':[137,80,78,71,13,10,26,10],'image/webp':[82,73,70,70]};
-  async function verifyFile(file,{imageOnly=false,allowWebp=false}={}) {
-    const allowed=['image/jpeg','image/png',...(allowWebp?['image/webp']:[]),...(imageOnly?[]:['application/pdf'])];
+  function validDocxArchive(bytes){
+    if(bytes.length<120||bytes.length>10485760)return false;
+    const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    const u16=i=>v.getUint16(i,true),u32=i=>v.getUint32(i,true);
+    if(u32(0)!==0x04034b50)return false;
+    let end=-1;
+    for(let i=bytes.length-22;i>=Math.max(0,bytes.length-65557);i--)
+      if(u32(i)===0x06054b50&&i+22+u16(i+20)===bytes.length){end=i;break;}
+    if(end<0||u16(end+4)!==0||u16(end+6)!==0)return false;
+    const count=u16(end+10),length=u32(end+12),offset=u32(end+16);
+    if(count===0||count>4096||count!==u16(end+8)||!length||offset+length!==end)return false;
+    let pos=offset,total=0,hasTypes=false,hasDoc=false,hasRels=false;
+    const seen=new Set();
+    for(let n=0;n<count;n++){
+      if(pos+46>end||u32(pos)!==0x02014b50)return false;
+      const flags=u16(pos+8),method=u16(pos+10),compressed=u32(pos+20),original=u32(pos+24);
+      const nameLen=u16(pos+28),extraLen=u16(pos+30),commentLen=u16(pos+32),local=u32(pos+42);
+      if((flags&1)!==0||![0,8].includes(method)||nameLen===0||nameLen>512||
+         compressed===0xffffffff||original===0xffffffff||
+         local+30>offset||u32(local)!==0x04034b50)return false;
+      if(pos+46+nameLen+extraLen+commentLen>end)return false;
+      const name=String.fromCharCode(...bytes.subarray(pos+46,pos+46+nameLen));
+      const localNameLen=u16(local+26),localExtraLen=u16(local+28);
+      const dataStart=local+30+localNameLen+localExtraLen;
+      if(seen.has(name)||name.startsWith('/')||name.includes('..')||name.includes('\\')||
+         u16(local+6)!==flags||u16(local+8)!==method||localNameLen!==nameLen||
+         dataStart+compressed>offset)return false;
+      for(let i=0;i<nameLen;i++)
+        if(bytes[local+30+i]!==bytes[pos+46+i])return false;
+      seen.add(name);
+      if(name==='[Content_Types].xml')hasTypes=true;
+      if(name==='_rels/.rels')hasRels=true;
+      if(name==='word/document.xml')hasDoc=true;
+      if(name.toLowerCase().includes('vbaproject.bin'))return false;
+      total+=original;
+      if(total>64*1024*1024)return false;
+      pos+=46+nameLen+extraLen+commentLen;
+    }
+    return pos===end&&hasTypes&&hasRels&&hasDoc;
+  }
+  async function verifyFile(file,{imageOnly=false,allowWebp=false,allowDocx=false}={}) {
+    const docx=/\.docx$/i.test(file?.name||'');
+    const docxMime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const allowed=['image/jpeg','image/png',...(allowWebp?['image/webp']:[]),...(imageOnly?[]:['application/pdf',...(allowDocx?[docxMime]:[])])];
     if(!file||file.size===0||file.size>10485760)return 'El archivo debe tener contenido y pesar como máximo 10 MB.';
-    if(!allowed.includes(file.type))return 'Tipo de archivo no admitido.';
+    if(docx&&!allowDocx)return 'Los archivos Word estarán disponibles cuando se habilite el servicio de cotizaciones.';
+    if(!allowed.includes(file.type) && !(docx&&allowDocx&&!imageOnly&&['','application/zip','application/octet-stream'].includes(file.type)))
+      return 'Tipo de archivo no admitido.';
     const allowedExt={'image/jpeg':/\.jpe?g$/i,'image/png':/\.png$/i,'image/webp':/\.webp$/i,'application/pdf':/\.pdf$/i};
-    if(!allowedExt[file.type].test(file.name))return 'La extensión no coincide con el tipo del archivo.';
+    const fileMime=docx?docxMime:file.type;
+    if(!docx && !allowedExt[fileMime]?.test(file.name))return 'La extensión no coincide con el tipo del archivo.';
     const head=new Uint8Array(await file.slice(0,16).arrayBuffer());
     const tail=new Uint8Array(await file.slice(Math.max(0,file.size-1024)).arrayBuffer());
+    if(docx){
+      if(imageOnly || !validDocxArchive(new Uint8Array(await file.arrayBuffer())))
+        return 'El archivo DOCX no tiene estructura de documento Word válida o contiene contenido no admitido.';
+      return null;
+    }
     if(file.type==='image/webp'){
       if(file.size<20||![82,73,70,70].every((b,i)=>head[i]===b)||![87,69,66,80].every((b,i)=>head[8+i]===b))return 'Archivo WebP inválido.';
     } else if(file.type==='application/pdf'){

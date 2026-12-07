@@ -14,7 +14,7 @@ function authHarness(hash){
  let listener;
  const context={
   cfg:{supabaseUrl:'https://example.supabase.co',publishableKey:'sb_publishable_test'},
-  location:{hash,pathname:'/',search:''},URLSearchParams,sb:null,passwordFlow:null,
+  location:{hash,pathname:'/',search:''},URLSearchParams,sb:null,passwordFlow:null,authViewCheckId:0,
   history:{state:null,replaceState:(_state,_unused,url)=>{calls.push('normalizar');context.location.hash=url.slice(url.indexOf('#'));}},
   setTimeout:fn=>scheduled.push(fn),
   displayAuth:()=>{calls.push('render');return Promise.resolve();},
@@ -100,4 +100,16 @@ test('Cerrar sesión elimina el estado temporal de recuperación',()=>{
 test('El correo de recuperación vuelve a la raíz, sin fragmentos duplicados',()=>{
  assert.ok(frontend.includes("resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname})"));
  assert.ok(!frontend.includes("resetPasswordForEmail(email,{redirectTo:'https://sefel-django-v9.netlify.app/#admin'})"));
+});
+
+
+test('los cambios de identidad invalidan verificaciones Auth anteriores',()=>{
+ const app=authHarness('#admin');
+ assert.equal(app.context.authViewCheckId,0);
+ app.emit('SIGNED_IN',{user:{id:'user1'}});
+ assert.equal(app.context.authViewCheckId,1);
+ app.emit('PASSWORD_RECOVERY',{user:{id:'user1'}});
+ assert.equal(app.context.authViewCheckId,2);
+ app.emit('SIGNED_OUT',null);
+ assert.equal(app.context.authViewCheckId,3);
 });

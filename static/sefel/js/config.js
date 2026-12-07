@@ -6,5 +6,9 @@ window.SEFEL_CONFIG = {
   mode: 'live',
   supabaseUrl: 'https://jxnzolkwexymmtsypnix.supabase.co',
   publishableKey: 'sb_publishable_lsCahSTXoTwQoC3NlBPY1g_1-LTYQdo',
-  turnstileSiteKey: ''
+  turnstileSiteKey: '',
+  quoteEmailVerification: false,
+  quoteReceiptRecovery: false,
+  // Mantener Word deshabilitado hasta migrar SQL, Edge y Storage juntos.
+  allowQuoteDocx: false
 };
