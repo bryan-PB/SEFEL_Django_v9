@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'docs/sql/**'
+      - 'supabase/migrations/**'
       - 'tests/sql/**'
       - '.github/workflows/sql-contracts.yml'
   workflow_dispatch:
@@ -51,8 +52,8 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f docs/sql/email_verificacion_cotizaciones_staging.sql
       - name: Aplicar SQL recibos de cotización
         run: psql -v ON_ERROR_STOP=1 -f docs/sql/recuperacion_cotizacion_staging.sql
-      - name: Aplicar SQL listado administrativo
-        run: psql -v ON_ERROR_STOP=1 -f docs/sql/listado_clientes_v2_por_revisar.sql
+      - name: Instalar migración V2 idéntica a la aplicada en producción
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207225846_sefel_client_directory_v2_admin_only.sql
       - name: Probar directorio de clientes pendiente y confirmado sin acceso externo
         run: psql -v ON_ERROR_STOP=1 -f tests/sql/client-directory-v2.sql
       - name: Comprobar instalación SQL repetida sin perder datos
