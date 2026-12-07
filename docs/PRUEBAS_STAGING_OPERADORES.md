@@ -40,3 +40,31 @@ Si una invitación presenta un estado incierto, evitar enviarla otra vez inmedia
 Se han completado simulaciones unitarias con errores de Auth, PostgreSQL y respuestas perdidas, y contratos SQL sintéticos de revocación. **Las pruebas OP-01 a OP-15 siguen pendientes como integración real.**
 
 Consulta de lectura realizada el 7 de diciembre de 2026: el acceso Supabase conectado contiene únicamente el proyecto `sefel-web`; no hay ramas de desarrollo existentes. No se ha creado ninguna rama, proyecto ni recurso con coste para estas pruebas.
+
+
+## Nuevas pruebas HTTP automatizadas, sin credenciales de producción
+
+El controlador de \`staff-management\` está separado en dos archivos:
+- \`supabase/functions/staff-management/index.ts\`: punto de entrada que recibe las solicitudes de Supabase Edge.
+- \`supabase/functions/staff-management/handler.ts\`: procesa la petición con el cliente Supabase suministrado por el servidor; las pruebas pueden inyectar uno simulado sin llamadas externas.
+
+Se añadieron **14 pruebas de peticiones HTTP** en \`supabase/functions/tests/staff-management-http.test.ts\`. Cubren sesiones ausentes o inválidas, origen externo, rol no autorizado, lectura del directorio, JSON inválido, invitación duplicada, invitación nueva y redirección a staging, respuesta de PostgreSQL perdida, fallo de Auth o de registro, validación de activación, protección de administradores y colisión con cuentas de clientes.
+
+Para repetirlas localmente desde la raíz del repositorio, con Deno 2 instalado:
+
+\`\`\`bash
+ALLOWED_ORIGINS=https://staging.sefel.test \
+deno test --allow-env supabase/functions/tests/staff-management-http.test.ts
+\`\`\`
+
+El flujo se ejecuta en GitHub Actions **SEFEL Edge Typecheck** y supera también \`deno check\`. Las pruebas son del controlador HTTP con respuestas simuladas de Supabase: **no ponen a prueba la API remota de Auth, el envío de correos, las políticas RLS reales ni los secretos de staging**. Tampoco requieren crear un proyecto nuevo de Supabase.
+
+## Herramientas de desarrollo
+
+La documentación consultada de Supabase en diciembre de 2026 indica que la CLI v3 utiliza el entorno local por defecto, y que \`supabase init\` crea \`config.jsonc\` para proyectos nuevos. Los repositorios existentes con \`supabase/config.toml\` pueden seguir conservándolo. Confirmar los comandos exactos con \`supabase --help\` antes de iniciar un entorno de integración, y no vincular ni modificar el proyecto de producción durante estas pruebas.
+
+Referencias:
+- https://supabase.com/docs/guides/functions/unit-test
+- https://supabase.com/docs/guides/local-development
+- https://supabase.com/changelog/supabase-cli-v3
+- https://supabase.com/changelog/supabase-cli-config-jsonc-default
