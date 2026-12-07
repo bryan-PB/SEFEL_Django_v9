@@ -630,6 +630,26 @@
   $('request-detail').hidden=true;
   $('admin-block').hidden=true;$('client-block').hidden=true;$('client-register-block').hidden=true;$('login-block').hidden=false;$('login-pass').value='';
  }
+ // Los datos originales de cada solicitud prevalecen sobre el contacto compartido.
+ // Solicitudes previas a la migración siguen usando su relación cliente.
+ function withRequestContactSnapshot(request){
+  const client=request.cliente;
+  if(!client||!request.contacto_nombre)return request;
+  const company=request.empresa_rut_enviada
+   ? { ...(client.empresa||{}),
+       rut_empresa:request.empresa_rut_enviada,
+       razon_social:request.empresa_razon_social_enviada||client.empresa?.razon_social||'' }
+   : null;
+  return {
+   ...request,
+   cliente:{...client,
+    nombre:request.contacto_nombre||client.nombre,
+    correo:request.contacto_correo||client.correo,
+    telefono:request.contacto_telefono||client.telefono,
+    empresa:company
+   }
+  };
+ }
  async function refreshDashboard(){
   if(!logged)return;
   if(demo){requests=[...data.requests];projects=[...data.projects];clients=[...data.clients];emails=[...data.emails];}
@@ -642,7 +662,7 @@
     canReadAdminData?sb.from('notificacion').select('*').order('creada_en',{ascending:false}).limit(300):Promise.resolve({data:[],error:null})
    ]);
    for(const response of [r,p,c,n])if(response.error)throw response.error;
-   requests=r.data||[];projects=p.data||[];clients=c.data||[];emails=n.data||[];
+   requests=(r.data||[]).map(withRequestContactSnapshot);projects=p.data||[];clients=c.data||[];emails=n.data||[];
   }
   renderStats();renderRequests();renderProjects();renderEmails();renderClientChoices();renderAssetProjectChoices();
   if(!demo)await fetchLiveServices();renderServiceManager();
