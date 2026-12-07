@@ -131,8 +131,8 @@ END $check$;
 
 DO $check$
 DECLARE admin_id uuid='77777777-7777-4777-8777-777777777777';
-DECLARE client_id uuid='88888888-8888-4888-8888-888888888888';
-DECLARE rows int;
+client_id uuid='88888888-8888-4888-8888-888888888888';
+rows int;
 BEGIN
  INSERT INTO auth.users(id,email,raw_user_meta_data)
  VALUES(client_id,'pendiente@ejemplo.test','{"registro_cliente":"true","nombre_cliente":"Cliente Pendiente"}');
