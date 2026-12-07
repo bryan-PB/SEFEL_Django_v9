@@ -39,11 +39,18 @@ Deno.serve(async(req:Request)=>{
     .select('id').eq('correo',correo).maybeSingle();
    if(existingError)return json({error:'No se pudo comprobar si ya existe el operador.'},503,cors);
    if(existing)return json({error:'Este correo ya tiene una cuenta de personal.'},409,cors);
-   const allowed=(Deno.env.get('ALLOWED_ORIGINS')||'').split(',').map(s=>s.trim());
-   if(!allowed.includes('https://sefel-django-v9.netlify.app'))
-    return json({error:'Falta autorizar el dominio público en Supabase.'},503,cors);
+   // Solo redirigir al mismo dominio explícitamente permitido que inició la
+   // invitación. Evita apuntar a producción desde una página de staging.
+   const allowed=new Set([
+    ...(Deno.env.get('ALLOWED_ORIGINS')||'').split(',').map(s=>s.trim()).filter(Boolean),
+    'https://bryan-pb.github.io'
+   ]);
    const origin=req.headers.get('origin')||'';
-   const redirectTo=origin==='https://bryan-pb.github.io'?'https://bryan-pb.github.io/SEFEL_Django_v9/':'https://sefel-django-v9.netlify.app/';
+   if(!allowed.has(origin))
+    return json({error:'Falta autorizar el dominio de invitaciones en Supabase.'},403,cors);
+   const redirectTo=origin==='https://bryan-pb.github.io'
+    ? origin+'/SEFEL_Django_v9/'
+    : origin+'/';
    const outcome=await inviteOperatorSafely(correo,nombre,redirectTo,{
     invite:async(email,redirect)=>{
      const {data,error}=await sup.auth.admin.inviteUserByEmail(email,{redirectTo:redirect});
