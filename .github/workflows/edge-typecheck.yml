@@ -1,0 +1,24 @@
+name: SEFEL Edge Typecheck
+on:
+  pull_request:
+    paths:
+      - 'supabase/functions/**'
+      - '.github/workflows/edge-typecheck.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  edge-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Verificar código TypeScript de Edge Functions
+        run: |
+          deno check supabase/functions/submit-request/index.ts
+          deno check supabase/functions/quote-email-challenge/index.ts
+          deno check supabase/functions/mail-worker/index.ts
