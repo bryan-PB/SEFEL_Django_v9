@@ -102,7 +102,12 @@ Deno.serve(async(req)=>{
    // debe solicitarse un código nuevo: no se emite folio ante fallos.
   }
 
-  const id=crypto.randomUUID();
+  const suppliedId=String(form.get('submission_id')||'');
+  if(suppliedId&&!validChallengeId(suppliedId))
+   return json({error:'Identificador de cotización inválido.'},422,cors);
+  // La PK de solicitud impide que dos peticiones con este UUID creen dos folios.
+  // El frontend conserva el UUID en reintentos y lo renueva al limpiar el formulario.
+  const id=suppliedId||crypto.randomUUID();
   const attached=[];
   for(const {file,mime} of pending){
    const ext=mime==='image/jpeg'?'jpg':mime==='image/png'?'png':mime===DOCX_MIME?'docx':'pdf';
