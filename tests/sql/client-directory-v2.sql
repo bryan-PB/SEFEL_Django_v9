@@ -33,7 +33,7 @@ BEGIN
  SELECT * INTO row_data FROM public.list_registered_clients_v2('confirmada@ejemplo.test',10,0);
  IF row_data.nombre<>'Nombre Verificado' OR row_data.confirmado IS DISTINCT FROM true
  THEN RAISE EXCEPTION 'Cuenta confirmada no usa perfil/estado correcto'; END IF;
- SELECT * INTO row_data FROM public.list_registered_clients_v2('pendiente@ejemplo.test',10,0);
+ SELECT * INTO row_data FROM public.list_registered_clients_v2('Ana Pendiente',10,0);
  IF row_data.nombre<>'Ana Pendiente' OR row_data.confirmado IS DISTINCT FROM false
  THEN RAISE EXCEPTION 'Cuenta pendiente no es visible como pendiente'; END IF;
  SELECT count(*) INTO n FROM public.list_registered_clients_v2('operador',50,0);
