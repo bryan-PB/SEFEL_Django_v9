@@ -50,5 +50,5 @@ test('SQL preparada protege nombres y empresas anteriores',()=>{
 test('el correo de confirmación usa el contacto registrado en la cotización',()=>{
  const worker=read('supabase/functions/mail-worker/index.ts');
  assert.match(worker,/contacto_nombre/);
- assert.match(worker,/request\.contacto_nombre\|\|request\.cliente\?\.nombre/);
+ assert.match(worker,/request\.contacto_nombre\|\|contact\?\.nombre/);
 });
