@@ -14,3 +14,15 @@ Antes de habilitar la pantalla actualizada:
 5. Comprobar el flujo existente que crea el perfil cliente al iniciar sesión tras la confirmación.
 
 **No modificar en masa los usuarios de Auth ni marcar correos como confirmados artificialmente**.
+
+## Ajustes del frontend preparados para la publicación
+
+La pantalla de inicio de sesión incluye **«Reenviar confirmación de correo»**, utilizando `supabase.auth.resend({type:'signup',email,options:{emailRedirectTo}})` después de validar el correo. Hay una espera de 60 segundos por sesión de navegador para limitar pulsaciones repetidas; Supabase sigue aplicando sus propios límites de envío. El mensaje es genérico y no revela si existe la cuenta. No se han enviado correos reales durante el desarrollo.
+
+Después de registrar un nuevo cliente, su correo queda introducido en el formulario de acceso para facilitar la confirmación. **Ningún perfil de cliente se crea sin iniciar sesión con el correo confirmado.**
+
+Mientras la función `list_registered_clients_v2` no esté disponible, el frontend sigue consultando `list_registered_clients` pero muestra un aviso **«Directorio parcial»**. Si no hay perfiles registrados, la tabla ya no informa incorrectamente que no existe ninguna cuenta: explica que la función antigua no incluye las cuentas que están esperando confirmar el correo. Una vez habilitada la RPC v2, podrá mostrar tanto `Confirmada` como `Pendiente de confirmación`.
+
+Regresión automática: `tests/client-confirmation.test.mjs` prueba el reenvío con un Auth simulado, su límite de un minuto, la validación, el estado de demostración, los errores sin revelar usuarios y el comportamiento de la tabla con RPC v1/v2. No equivale a comprobar la entrega de correos reales.
+
+Referencia del método de Supabase: https://supabase.com/docs/reference/javascript/auth-resend
