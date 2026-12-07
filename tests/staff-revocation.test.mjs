@@ -66,7 +66,7 @@ test('los cambios del frontend y Django están sincronizados',()=>{
 
 
 test('gestión de operadores revalida administrador activo en servidor para cada acción',()=>{
- const edge=read('supabase/functions/staff-management/index.ts');
+ const edge=read('supabase/functions/staff-management/handler.ts');
  assert.match(edge,/sup\.auth\.getUser\(token\)/);
  assert.match(edge,/from\('administrador'\)\.select\('rol,activo'\)\.eq\('id',user\.id\)/);
  assert.match(edge,/profile\?\.rol!=='administrador'\|\|!profile\?\.activo/);
@@ -102,7 +102,7 @@ test('adjuntos privados se descargan con sesión vigente, no con URL reutilizabl
 });
 
 test('la función de personal impide operaciones de administrador desactivado',()=>{
- const edge=read('supabase/functions/staff-management/index.ts');
+ const edge=read('supabase/functions/staff-management/handler.ts');
  assert.match(edge,/sup\.auth\.getUser\(token\)/);
  assert.match(edge,/profile\?\.rol!=='administrador'\|\|!profile\?\.activo/);
 });
