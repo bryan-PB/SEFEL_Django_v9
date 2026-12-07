@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {
+ makeEmailCode,normalizedEmail,validEmailCode,validChallengeId,
+ checkEmailOtpSecret,hashEmail,hashCode,OTP_VALIDITY_SECONDS
+} from '../supabase/functions/_shared/email-otp.ts';
+
+const file=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
+
+test('OTP criptográfico de seis dígitos, incluidos ceros iniciales',()=>{
+ assert.equal(makeEmailCode(()=>Uint32Array.of(9)),'000009');
+ assert.equal(makeEmailCode(()=>Uint32Array.of(123456)),'123456');
+ assert.match(makeEmailCode(),/^\d{6}$/);
+ assert.equal(OTP_VALIDITY_SECONDS,600);
+});
+test('rechaza código vacío, largo o letras, y verifica UUID v4',()=>{
+ for(const value of ['','12345','1234567','ABC123'])assert.equal(validEmailCode(value),false);
+ assert.equal(validEmailCode('012345'),true);
+ assert.equal(validChallengeId('a1659bf2-b422-4f6a-8a1e-16c77cc1e86b'),true);
+ assert.equal(validChallengeId('../solicitud'),false);
+});
+test('normaliza correo y no confunde dominio plausible con buzón comprobado',()=>{
+ assert.equal(normalizedEmail(' Prueba@EMPRESA.CL '),'prueba@empresa.cl');
+ assert.equal(normalizedEmail('no-es-correo'),null);
+ assert.equal(normalizedEmail('caca@popo.cl'),'caca@popo.cl');
+});
+test('HMAC asocia el código al desafío y al correo',async()=>{
+ const secret='clave-de-prueba-sefel-que-no-es-de-produccion-012345';
+ assert.equal(checkEmailOtpSecret(secret),true);
+ const id='a1659bf2-b422-4f6a-8a1e-16c77cc1e86b';
+ const a=await hashCode(secret,id,'123456');
+ const b=await hashCode(secret,id,'000001');
+ assert.notEqual(a,b);
+ assert.equal(a.length,64);
+ assert.notEqual(await hashEmail(secret,'user1@example.test'),await hashEmail(secret,'user2@example.test'));
+});
+test('RPC OTP no se concede a roles públicos y usa bloqueo al consumir',()=>{
+ const sql=file('docs/sql/email_verificacion_cotizaciones_staging.sql');
+ assert.match(sql,/revoke all on function public\.sefel_quote_email_start\([\s\S]*?from public, anon, authenticated/i);
+ assert.match(sql,/grant execute on function public\.sefel_quote_email_consume\(uuid,text,text\) to service_role/i);
+ assert.match(sql,/for update/);
+ assert.match(sql,/consumed_at is not null/);
+ assert.match(sql,/attempts>=5/);
+ assert.match(sql,/expires_at<=now\(\)/);
+ assert.doesNotMatch(sql,/grant (?:all|select|insert|update) on sefel_private\.quote_email_challenge to (?:anon|authenticated)/i);
+});
+test('la verificación permanece desactivada hasta configurar staging',()=>{
+ const config=file('frontend_estatico/config.js');
+ const app=file('frontend_estatico/app.js');
+ const submit=file('supabase/functions/submit-request/index.ts');
+ const challenge=file('supabase/functions/quote-email-challenge/index.ts');
+ const form=file('frontend_estatico/index.html');
+ assert.match(config,/quoteEmailVerification:\s*false/);
+ assert.match(challenge,/ENABLE_QUOTE_EMAIL_OTP'\)!=='true'/);
+ assert.match(submit,/ENABLE_QUOTE_EMAIL_OTP'\)==='true'/);
+ assert.match(challenge,/isValidTurnstileResult/);
+ assert.match(challenge,/sefel_quote_email_start/);
+ assert.match(submit,/sefel_quote_email_consume/);
+ assert.match(app,/quoteEmailChallenge/);
+ assert.match(app,/quote-email-challenge/);
+ assert.match(form,/id="request-email-verification" hidden/);
+ assert.match(form,/id="req-email-otp"/);
+ assert.match(submit,/fields:\{email_otp_code:/);
+});
