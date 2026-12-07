@@ -22,3 +22,4 @@ jobs:
           deno check supabase/functions/submit-request/index.ts
           deno check supabase/functions/quote-email-challenge/index.ts
           deno check supabase/functions/mail-worker/index.ts
+          deno check supabase/functions/staff-management/index.ts
