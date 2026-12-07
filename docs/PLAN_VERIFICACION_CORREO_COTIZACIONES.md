@@ -56,6 +56,14 @@ Las pruebas unitarias de helpers y contratos se ejecutan en GitHub CI. No sustit
 La tabla se diseñó con límite de solicitudes, revocación de permisos y consumo atómico, pero el SQL necesita revisión e instalación antes de utilizarlo.
 No incluye verificación telefónica por SMS, identificación civil, comprobación legal del RUT ni detección infalible de nombres falsos.
 
+## Protección adicional: comprobar OTP antes de Storage
+
+Se detectó que el flujo inicial subía los adjuntos antes de comprobar si el código del correo era correcto. Esto podía consumir recursos de Storage aunque después el servidor rechazara el código.
+
+La nueva RPC privada `sefel_quote_email_precheck` valida el código antes de almacenar archivos y registra intentos fallidos. Un código correcto queda ligado a un único UUID de cotización y permite **como máximo tres comprobaciones correctas** para cubrir fallos temporales de red o almacenamiento. Un código errado no llega a invocar Storage. Una vez agotadas las comprobaciones, hay que solicitar un desafío nuevo.
+
+La prevalidación no registra la cotización ni consume el código: el consumo definitivo y la creación siguen ocurriendo atómicamente mediante `sefel_quote_request_verified_once`. En staging se debe probar el límite, el vínculo por UUID, el bloqueo de códigos vencidos y la limpieza de archivos ante fallos del registro.
+
 ## Cambio importante: OTP y registro atómicos
 
 La primera implementación consumía el código del correo **antes** de guardar en PostgreSQL. Si un archivo no se almacenaba o fallaba la inserción SQL, el cliente podía perder el código sin recibir un folio.
