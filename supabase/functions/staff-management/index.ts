@@ -21,8 +21,13 @@ Deno.serve(async(req:Request)=>{
    return json({error:'Solo el administrador puede gestionar operadores.'},403,cors);
   const raw=await req.text();
   if(raw.length>8192)return json({error:'Solicitud demasiado grande.'},413,cors);
-  const body=JSON.parse(raw||'null');
-  if(!body||typeof body!=='object')return json({error:'Datos inválidos.'},400,cors);
+  let body:Record<string,unknown>|null=null;
+  try{
+   const parsed:unknown=JSON.parse(raw||'null');
+   if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))
+    body=parsed as Record<string,unknown>;
+  }catch{ return json({error:'Solicitud JSON inválida.'},400,cors); }
+  if(!body)return json({error:'Datos inválidos.'},400,cors);
   if(body.action==='list'){
    const {data,error}=await sup.from('administrador').select('id,nombre,correo,rol,activo,creado_en').order('creado_en',{ascending:true});
    if(error)throw error;
