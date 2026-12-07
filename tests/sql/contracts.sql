@@ -187,6 +187,49 @@ BEGIN
  THEN RAISE EXCEPTION 'No se guardó vínculo y límite de prechecks'; END IF;
 END $check$;
 
+-- Un usuario no puede saltarse la prevalidación ni compartir el código
+-- entre UUID diferentes para crear cotizaciones o acumular adjuntos.
+DO $check$
+DECLARE
+ challenge uuid='d0101010-1010-4010-8010-101010101010';
+ quote_a uuid='e0101010-1010-4010-8010-101010101010';
+ quote_b uuid='f0101010-1010-4010-8010-101010101010';
+ email_hash text=repeat('a',64);
+ code_hash text=repeat('b',64);
+ rate_hash text=repeat('c',64);
+ ip_hash text=repeat('d',64);
+ receipt_hash text=repeat('e',64);
+ payload jsonb;
+ res jsonb;
+BEGIN
+ IF NOT public.sefel_quote_email_start(challenge,email_hash,ip_hash,code_hash)
+ THEN RAISE EXCEPTION 'No se creó el desafío de comprobación previa'; END IF;
+ payload:=jsonb_build_object(
+  'nombre','Julia Rivera','correo','julia@example.test','telefono','912345678',
+  'empresa_rut',null,'razon_social',null,'acepta_correo',true,
+  'servicio','estructuras','comuna','Concepción',
+  'descripcion','Requiero mantenimiento preventivo de una estructura industrial.',
+  'urgente',false,'orden_compra',null,'centro_costo',null,
+  'archivos','[]'::jsonb,'admin_email',null,'prioridad','normal'
+ );
+ res:=public.sefel_quote_request_verified_once(
+  quote_a,receipt_hash,payload,challenge,email_hash,code_hash,rate_hash
+ );
+ IF res->>'verification_status'<>'invalid'
+ THEN RAISE EXCEPTION 'La operación ignoró la prevalidación'; END IF;
+ IF public.sefel_quote_email_precheck(challenge,email_hash,code_hash,quote_a)<>'valid'
+ THEN RAISE EXCEPTION 'Código correcto no pasó prevalidación'; END IF;
+ res:=public.sefel_quote_request_verified_once(
+  quote_b,receipt_hash,payload,challenge,email_hash,code_hash,rate_hash
+ );
+ IF res->>'verification_status'<>'invalid'
+ THEN RAISE EXCEPTION 'El mismo código pudo usarse con otro UUID'; END IF;
+ IF EXISTS (SELECT 1 FROM public.solicitud WHERE id IN (quote_a,quote_b))
+ THEN RAISE EXCEPTION 'Se registró una cotización no autorizada'; END IF;
+ IF (SELECT consumed_at FROM sefel_private.quote_email_challenge WHERE id=challenge) IS NOT NULL
+ THEN RAISE EXCEPTION 'La denegación consumió el código'; END IF;
+END $check$;
+
 -- Verificación atómica: falla la creación del registro y se revierte
 -- también el consumo del OTP y el contador de envíos.
 DO $check$
