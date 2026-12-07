@@ -38,6 +38,89 @@ test('la revocación de un rol limpia cotizaciones, clientes, adjuntos y persona
  assert.equal($('request-detail').hidden,true);
 });
 
+
+test('la revocación también elimina nombres de clientes, proyectos y formularios administrativos',()=>{
+ const nodes=new Map();
+ const $=id=>{
+  if(!nodes.has(id))nodes.set(id,{
+   textContent:'dato anterior',innerHTML:'<option>Cliente privado</option>',
+   value:'correo-privado@example.test',hidden:false,
+   reset(){this.resetCalled=true;}
+  });
+  return nodes.get(id);
+ };
+ const context={
+  $,staffAccessEpoch:0,registeredClientsLoadId:0,
+  requests:[{}],projects:[{}],clients:[{}],emails:[{}],staffRecords:[{}],
+  selectedRequest:'uuid',registeredClientsPage:0,registeredClientsSearch:'privado'
+ };
+ const start=app.indexOf(' function clearStaffPrivateState(){');
+ const end=app.indexOf(' async function recheckStaffOnResume(){',start);
+ const clear=runInNewContext(app.slice(start,end)+';clearStaffPrivateState',context);
+ clear();
+ assert.equal($('project-client').innerHTML,'<option value="">Sin cliente asociado</option>');
+ assert.equal($('assets-project').innerHTML,'<option value="">Selecciona un proyecto</option>');
+ for(const id of ['project-form','service-add-form','staff-invite-form'])
+  assert.equal($(id).resetCalled,true,id);
+ for(const id of ['assets-list','service-admin-list','registered-clients-page-label'])
+  assert.equal($(id).textContent,'',id);
+ assert.equal($('assets-file').value,'');
+ assert.equal($('registered-clients-search').value,'');
+});
+
+test('una consulta pendiente de archivos privados no restaura información tras revocar permisos',async()=>{
+ const nodes=new Map();
+ const $=id=>{
+  if(!nodes.has(id))nodes.set(id,{value:id==='assets-project'?'project-secret':'',innerHTML:'',textContent:''});
+  return nodes.get(id);
+ };
+ const pending={};
+ const context={
+  $,demo:false,logged:true,staffRole:'administrador',staffAccessEpoch:7,
+  sb:{from(table){return {select(){return {eq(){return new Promise(resolve=>{pending[table]=resolve;});}};}}}},
+  escapeHtml:value=>String(value)
+ };
+ const begin=app.indexOf(' async function renderAssets(){');
+ const end=app.indexOf(' async function uploadAsset(){',begin);
+ assert.ok(begin>0&&end>begin);
+ const render=runInNewContext(app.slice(begin,end)+';renderAssets',context);
+ const operation=render();
+ assert.equal(typeof pending.foto_proyecto,'function');
+ assert.equal(typeof pending.documento_proyecto,'function');
+ // La sesión se revoca antes de recibir el resultado HTTP.
+ context.staffAccessEpoch++;context.logged=false;
+ $('assets-project').value='';
+ $('assets-list').textContent='';
+ pending.foto_proyecto({data:[{descripcion:'Plano privado'}],error:null});
+ pending.documento_proyecto({data:[{nombre:'Contrato confidencial'}],error:null});
+ await operation;
+ assert.equal($('assets-list').innerHTML,'');
+ assert.equal($('assets-list').textContent,'');
+});
+
+test('no muestra archivos de un proyecto anterior si cambió la selección durante la consulta',async()=>{
+ const nodes=new Map();
+ const $=id=>{
+  if(!nodes.has(id))nodes.set(id,{value:id==='assets-project'?'project-1':'',innerHTML:'',textContent:''});
+  return nodes.get(id);
+ };
+ const pending={};
+ const ctx={
+  $,demo:false,logged:true,staffRole:'administrador',staffAccessEpoch:9,
+  sb:{from(table){return {select(){return {eq(){return new Promise(resolve=>{pending[table]=resolve;});}};}}}},
+  escapeHtml:value=>String(value)
+ };
+ const a=app.indexOf(' async function renderAssets(){');
+ const b=app.indexOf(' async function uploadAsset(){',a);
+ const render=runInNewContext(app.slice(a,b)+';renderAssets',ctx);
+ const task=render();
+ $('assets-project').value='project-2';
+ pending.foto_proyecto({data:[{descripcion:'Plano de proyecto 1'}],error:null});
+ pending.documento_proyecto({data:[],error:null});
+ await task;
+ assert.equal($('assets-list').innerHTML,'');
+});
+
 test('cambio de rol, desactivación y cierre de sesión invalidan la información privada',()=>{
  assert.match(app,/previousAuthorizedStaff&&\(!logged\|\|staffRole==='cliente'/);
  assert.match(app,/previousStaffRole!==staffRole\|\|previousStaffEmail!==staffEmail/);
