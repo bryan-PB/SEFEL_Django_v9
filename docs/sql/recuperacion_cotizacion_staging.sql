@@ -93,6 +93,58 @@ REVOKE ALL ON FUNCTION public.sefel_quote_request_once(uuid,text,jsonb) FROM PUB
 GRANT EXECUTE ON FUNCTION public.sefel_quote_receipt_lookup(uuid,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.sefel_quote_request_once(uuid,text,jsonb) TO service_role;
 
+
+-- OTP + inserción deben ocurrir en la MISMA transacción. Si falla la inserción
+-- del registro definitivo, el consumo del OTP y la cuota se revierten.
+-- Una petición repetida con comprobante correcto puede recuperar el folio
+-- sin volver a consumir el código; el secreto por sí solo no es suficiente.
+CREATE OR REPLACE FUNCTION public.sefel_quote_request_verified_once(
+ p_id uuid,p_proof_hash text,p_payload jsonb,
+ p_challenge_id uuid,p_email_hash text,p_code_hash text,p_rate_hash text
+) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO ''
+AS $fn$
+DECLARE v_previous sefel_private.quote_receipt%rowtype;
+DECLARE v_status text;
+DECLARE v_result jsonb;
+BEGIN
+ IF p_id IS NULL OR p_challenge_id IS NULL
+   OR p_proof_hash !~ '^[a-f0-9]{64}$'
+   OR p_email_hash !~ '^[a-f0-9]{64}$'
+   OR p_code_hash !~ '^[a-f0-9]{64}$'
+   OR p_rate_hash !~ '^[a-f0-9]{64}$'
+   OR jsonb_typeof(p_payload) IS DISTINCT FROM 'object'
+ THEN RAISE EXCEPTION 'Solicitud inválida' USING ERRCODE='22023'; END IF;
+
+ PERFORM pg_catalog.pg_advisory_xact_lock(
+   pg_catalog.hashtextextended('sefel-quote:'||p_id::text,33)
+ );
+ SELECT * INTO v_previous FROM sefel_private.quote_receipt WHERE id=p_id;
+ IF FOUND THEN
+   IF v_previous.proof_hash<>p_proof_hash THEN
+     RAISE EXCEPTION 'Comprobante incorrecto' USING ERRCODE='42501';
+   END IF;
+   RETURN v_previous.response || jsonb_build_object('replayed',true);
+ END IF;
+
+ v_status=public.sefel_quote_email_consume(
+   p_challenge_id,p_email_hash,p_code_hash,p_rate_hash
+ );
+ IF v_status IS DISTINCT FROM 'verified' THEN
+    -- Retornar un estado, no lanzar error: los intentos incorrectos se registran.
+    RETURN jsonb_build_object('verification_status',coalesce(v_status,'invalid'));
+ END IF;
+ v_result=public.sefel_quote_request_once(p_id,p_proof_hash,p_payload);
+ -- Si la llamada anterior falla, PostgreSQL revierte también el consumo del OTP.
+ RETURN v_result;
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION public.sefel_quote_request_verified_once(uuid,text,jsonb,uuid,text,text,text)
+ FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.sefel_quote_request_verified_once(uuid,text,jsonb,uuid,text,text,text)
+ TO service_role;
+
 COMMIT;
 
 -- PRUEBAS EN STAGING:
