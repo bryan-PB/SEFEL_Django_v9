@@ -206,7 +206,7 @@ nav .nav-cta{font-size:.81rem;padding-left:12px;padding-right:12px}
 :root[data-theme="dark"] .about-pillar .pillar-label,
 :root[data-theme="dark"] .value-card>span{color:#ff8989}
 :root[data-theme="dark"] .project-photo{background:linear-gradient(135deg,#242e37,#35404c);color:#ccd3da}
-:root[data-theme="dark"] .priority-panel{background:#2a2428;border-color:#604346;border-left-color:var(--red)}
+:root[data-theme="dark"] .priority-panel{background:#222a33;border-color:#3d4b59;border-left-color:#3d4b59}
 :root[data-theme="dark"] .confirmation-wrap{background:var(--panel);color:var(--text)}
 :root[data-theme="dark"] .folio-block{background:#302124;border-color:#764346}
 :root[data-theme="dark"] .folio-block span{color:#ff9a9a}
