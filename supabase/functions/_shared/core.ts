@@ -2,7 +2,8 @@
 export const MAX_FILE = 10 * 1024 * 1024;
 export const MAX_TOTAL = 18 * 1024 * 1024;
 export const SERVICE_IDS = ['estructuras','fabricacion','obra_civil','mantencion','otro'];
-export const FILE_MIMES = ['image/jpeg','image/png','application/pdf'];
+export const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export const FILE_MIMES = ['image/jpeg','image/png','application/pdf',DOCX_MIME];
 
 function words(value:string){return String(value).match(/[\p{L}\p{N}]+/gu)?.filter(w=>/[\p{L}]/u.test(w))||[];}
 function isFiller(value:string){
@@ -14,8 +15,10 @@ function isFiller(value:string){
   || w.length>=4&&new Set(w).size<=2;
 }
 export function validName(value:string){
- const s=String(value||'').trim().replace(/\s+/g,' ');
- return s.length>=5&&s.length<=120&&s.split(' ').length>=2&&/^[\p{L}\p{M}]+(?:[ .’'\-][\p{L}\p{M}]+)*$/u.test(s)&&!isFiller(s);
+ const s=String(value||'').normalize('NFC').trim().replace(/\s+/g,' ');
+ return s.length>=5&&s.length<=120&&s.split(' ').length>=2
+  &&/^[\p{L}\p{M}]+(?:[ .’'\-][\p{L}\p{M}]+)*$/u.test(s)
+  &&!/(.)\1{3,}/u.test(s)&&!isFiller(s);
 }
 export function validEmail(value) {
  if(typeof value!=='string')return false;
@@ -30,8 +33,11 @@ export function validDescription(value,min=30,max=4000,minWords=4){
   &&!/[<>\\{}]/.test(s)&&!isFiller(s);
 }
 export function validPhone(value){
- const s=String(value||'').trim(),digits=s.replace(/\D/g,'');
- return /^\+?[0-9 ()\-]+$/.test(s)&&digits.length>=8&&digits.length<=15&&!/^(\d)\1+$/.test(digits);
+ const s=String(value||'').trim(),compact=s.replace(/[\s()\-]/g,'');
+ if(!/^\+?\d+$/.test(compact)) return false;
+ const national=compact.startsWith('+56')?compact.slice(3):compact.startsWith('56')&&compact.length===11?compact.slice(2):compact;
+ return /^[2-9]\d{8}$/.test(national)&&!/(\d)\1{7,}/.test(national)
+  &&!['123456789','987654321','000000000'].includes(national);
 }
 export function rutNormalized(value) {
  const cleaned = String(value ?? '').replace(/[.\s]/g,'').toUpperCase();
@@ -50,7 +56,7 @@ export function validateRequest(data,{serviceIds=SERVICE_IDS,validCommunes=null}
  const e={};
  if (!validName(data.nombre)) e.nombre='Escribe nombre y apellido válidos.';
  if (!validEmail(data.correo)) e.correo='Ingresa un correo válido.';
- if (!validPhone(data.telefono)) e.telefono='Ingresa un teléfono válido de 8 a 15 dígitos.';
+ if (!validPhone(data.telefono)) e.telefono='Ingresa un teléfono chileno válido de 9 dígitos, con +56 opcional.';
  if (!serviceIds.includes(data.servicio)) e.servicio='Selecciona un servicio válido.';
  if (typeof data.comuna!=='string'||!/[\p{L}]/u.test(data.comuna)||data.comuna.trim().length<2||data.comuna.trim().length>80||(validCommunes&&!validCommunes.includes(data.comuna.trim()))) e.comuna='Selecciona una comuna válida de Chile.';
  if (!validDescription(data.descripcion)) e.descripcion='Describe con claridad el trabajo, sin texto de relleno (mínimo 30 caracteres y 4 palabras).';
@@ -67,6 +73,7 @@ export function sniffMime(bytes) {
  if (bytes.length>=3 && bytes[0]===0xff && bytes[1]===0xd8 && bytes[2]===0xff) return 'image/jpeg';
  if (bytes.length>=8 && [137,80,78,71,13,10,26,10].every((x,i)=>bytes[i]===x)) return 'image/png';
  if (bytes.length>=5 && [37,80,68,70,45].every((x,i)=>bytes[i]===x)) return 'application/pdf';
+ if(bytes.length>=4 && [80,75,3,4].every((x,i)=>bytes[i]===x)) return DOCX_MIME;
  return null;
 }
 export function safeName(name) { return String(name).replace(/[\\/\r\n\0<>]/g,'_').slice(0,160); }
@@ -123,5 +130,25 @@ export function plausibleFileStructure(mime:string,head:Uint8Array,tail:Uint8Arr
   return size>=57&&ihdr==='IHDR'&&iend==='IEND';
  }
  if(mime==='application/pdf')return new TextDecoder('latin1').decode(tail).includes('%%EOF');
+ if(mime===DOCX_MIME)return size>=100;
  return false;
+}
+
+
+// La comprobación ZIP/DOCX es estructural, no sustituye un escáner antimalware.
+export function plausibleDocx(bytes:Uint8Array) {
+ if(bytes.length<100||bytes.length>MAX_FILE||sniffMime(bytes.subarray(0,16))!==DOCX_MIME)return false;
+ const patternPresent=(value:string)=>{
+  const pattern=new TextEncoder().encode(value);
+  outer:for(let i=0;i<=bytes.length-pattern.length;i++){
+   for(let j=0;j<pattern.length;j++)if(bytes[i+j]!==pattern[j])continue outer;
+   return true;
+  }
+  return false;
+ };
+ let zipEnd=false;
+ for(let i=bytes.length-22;i>=Math.max(0,bytes.length-65557);i--)
+  if(bytes[i]===80&&bytes[i+1]===75&&bytes[i+2]===5&&bytes[i+3]===6){zipEnd=true;break;}
+ return zipEnd&&patternPresent('[Content_Types].xml')&&patternPresent('word/document.xml')
+  &&!patternPresent('word/vbaProject.bin');
 }
