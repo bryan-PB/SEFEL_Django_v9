@@ -67,21 +67,14 @@ Deno.serve(async(req:Request)=>{
      });
      return {error};
     },
-    getById:async(id)=>{
-     const {data,error}=await sup.auth.admin.getUserById(id);
-     return {user:data?.user||null,error};
-    },
-    hasAnyProfile:async(id)=>{
+    inspectProfiles:async(id)=>{
      const [staff,customer]=await Promise.all([
-      sup.from('administrador').select('id').eq('id',id).maybeSingle(),
+      sup.from('administrador').select('id,correo,nombre,rol,activo')
+       .eq('id',id).maybeSingle(),
       sup.from('cuenta_cliente').select('user_id').eq('user_id',id).maybeSingle()
      ]);
      if(staff.error||customer.error)return null;
-     return Boolean(staff.data||customer.data);
-    },
-    deleteNewInvite:async(id)=>{
-     const {error}=await sup.auth.admin.deleteUser(id);
-     return !error;
+     return {staff:staff.data||null,customerLinked:Boolean(customer.data)};
     }
    });
    if(!outcome.ok){
@@ -90,7 +83,9 @@ Deno.serve(async(req:Request)=>{
       requiere_revision:outcome.kind==='manual_review'},
       outcome.kind==='invite_failed'?422:503,cors);
    }
-   return json({ok:true,mensaje:'Invitación enviada al operador.'},200,cors);
+   return json({ok:true,mensaje:outcome.recovered
+    ? 'Invitación enviada y perfil verificado después de un error de conexión.'
+    : 'Invitación enviada al operador.'},200,cors);
   }
   if(body.action==='set_active'){
    const id=String(body.id||'');
