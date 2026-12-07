@@ -277,7 +277,7 @@
  }
  async function invokeFunction(name,body){
   const {data:result,error}=await sb.functions.invoke(name,{body});
-  if(error){let desc=null;try{desc=await error.context?.json();}catch{}throw new Error(desc?.error||error.message);}
+  if(error){let desc=null;try{desc=await error.context?.json();}catch{}const failure=new Error(desc?.error||error.message);failure.fields=desc?.fields||null;throw failure;}
   if(result?.error)throw new Error(result.error);
   return result;
  }
@@ -329,7 +329,7 @@
    showConfirmation(result,values);
    $('request-form').reset();$('corporate-fields').hidden=true;$('file-list').innerHTML='';
    formErrors({});
-  }catch(e){message(`No se pudo enviar la solicitud: ${formatError(e)}. No se ha confirmado su registro.`,'error','form-result');}
+  }catch(e){if(e?.fields&&typeof e.fields==='object')formErrors(e.fields);message(`No se pudo enviar la solicitud: ${formatError(e)}. No se ha confirmado su registro.`,'error','form-result');}
   finally{
    if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)window.turnstile.reset(turnstileWidgetId);
    turnstileToken='';
