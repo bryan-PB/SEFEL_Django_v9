@@ -67,12 +67,17 @@ Deno.serve(async(req)=>{
   if(!isValidTurnstileResult(verification,validHosts))
    return json({error:'La verificación anti-bots no es válida para este sitio. Vuelve a intentarlo.'},403,cors);
   const ipHash=await keyedHash(Deno.env.get('ACCESS_HASH_SECRET')!,`solicitud:${req.headers.get('cf-connecting-ip')||req.headers.get('x-real-ip')||req.headers.get('x-forwarded-for')?.split(',')[0]||'unknown'}`);
-  const {data:allowed,error:limitError}=await admin.rpc('check_and_record_submission',{p_ip_hash:ipHash});
-  if(limitError) throw limitError;
-  if(!allowed) return json({error:'Límite de solicitudes alcanzado. Intenta dentro de una hora.'},429,cors);
+  const emailOtpEnabled=Deno.env.get('ENABLE_QUOTE_EMAIL_OTP')==='true';
+  // En modo tradicional mantenemos la cuota actual. Con OTP, la RPC de
+  // verificación la contabiliza únicamente al introducir el código correcto.
+  if(!emailOtpEnabled){
+   const {data:allowed,error:limitError}=await admin.rpc('check_and_record_submission',{p_ip_hash:ipHash});
+   if(limitError) throw limitError;
+   if(!allowed) return json({error:'Límite de solicitudes alcanzado. Intenta dentro de una hora.'},429,cors);
+  }
   // OTP se activa solo cuando se haya probado y habilitado el flujo completo.
   // Visitantes no crean usuarios en Auth. El código solo sirve para este correo.
-  if(Deno.env.get('ENABLE_QUOTE_EMAIL_OTP')==='true'){
+  if(emailOtpEnabled){
    const secret=Deno.env.get('EMAIL_OTP_HASH_SECRET');
    if(!checkEmailOtpSecret(secret))
     return json({error:'Verificación de correo no configurada.'},503,cors);
@@ -84,11 +89,13 @@ Deno.serve(async(req)=>{
    const [emailHash,codeHash]=await Promise.all([
     hashEmail(secret,data.correo),hashCode(secret,challengeId,code)
    ]);
-   const {data:verified,error:verificationError}=await admin.rpc('sefel_quote_email_consume',{
-    p_id:challengeId,p_email_hash:emailHash,p_code_hash:codeHash
+   const {data:verificationStatus,error:verificationError}=await admin.rpc('sefel_quote_email_consume',{
+    p_id:challengeId,p_email_hash:emailHash,p_code_hash:codeHash,p_rate_hash:ipHash
    });
    if(verificationError)return json({error:'No pudimos comprobar el código. Intenta más tarde.'},503,cors);
-   if(verified!==true)
+   if(verificationStatus==='rate_limited')
+    return json({error:'Límite de solicitudes alcanzado. Intenta dentro de una hora.'},429,cors);
+   if(verificationStatus!=='verified')
     return json({error:'Código incorrecto, vencido o ya utilizado.',
       fields:{email_otp_code:'Comprueba el código. Puedes solicitar uno nuevo.'}},422,cors);
    // Desde este punto el código ya está consumido. Si Storage o Postgres fallan,
