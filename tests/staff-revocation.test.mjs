@@ -63,3 +63,25 @@ test('al volver al panel se consulta de nuevo el permiso, sin sondeo por cada te
 test('los cambios del frontend y Django están sincronizados',()=>{
  assert.equal(app,read('static/sefel/js/app.js'));
 });
+
+
+test('gestión de operadores revalida administrador activo en servidor para cada acción',()=>{
+ const edge=read('supabase/functions/staff-management/index.ts');
+ assert.match(edge,/sup\.auth\.getUser\(token\)/);
+ assert.match(edge,/from\('administrador'\)\.select\('rol,activo'\)\.eq\('id',user\.id\)/);
+ assert.match(edge,/profile\?\.rol!=='administrador'\|\|!profile\?\.activo/);
+ assert.match(edge,/if\(body\.action==='set_active'\)/);
+ assert.match(edge,/if\(target\?\.rol!=='operador'\)/);
+ assert.doesNotMatch(edge,/raw_user_meta_data/);
+});
+
+test('SQL de pruebas cubre acceso de cliente, consulta, operador activo e inactivo',()=>{
+ const contract=read('tests/sql/staff-access.sql');
+ assert.match(contract,/public\.is_operator\(\)/);
+ assert.match(contract,/public\.is_staff\(\)/);
+ assert.match(contract,/CREATE POLICY storage_intranet_lectura/);
+ assert.match(contract,/Operador desactivado todavía puede leer datos/);
+ assert.match(contract,/Consulta pudo cambiar el estado/);
+ assert.match(contract,/Cliente ve solicitudes o documentos privados/);
+ assert.match(contract,/Operador reactivado no recupera rol/);
+});
