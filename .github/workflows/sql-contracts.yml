@@ -53,3 +53,5 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f docs/sql/listado_clientes_v2_por_revisar.sql
       - name: Ejecutar contratos SQL completos
         run: psql -v ON_ERROR_STOP=1 -f tests/sql/contracts.sql
+      - name: Verificar envíos concurrentes e idempotencia
+        run: bash tests/sql/concurrency.sh
