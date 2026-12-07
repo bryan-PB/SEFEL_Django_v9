@@ -372,7 +372,10 @@
    formErrors({});
   }catch(e){
    if(e?.fields&&typeof e.fields==='object')formErrors(e.fields);
-   message('No pudimos confirmar el resultado: '+formatError(e)+'. Conservamos el formulario; puedes reintentar con los mismos datos para recuperar el folio sin duplicarlo, una vez habilitado el sistema de comprobantes.','error','form-result');
+   const recoveryHelp=!demo&&cfg.quoteReceiptRecovery===true
+    ? ' Conservamos tus datos; reintenta sin modificarlos para recuperar el folio si ya se registró.'
+    : ' Conservamos tus datos. Si la conexión falló, confirma con SEFEL si existe un folio antes de repetir el envío.';
+   message('No pudimos confirmar el resultado: '+formatError(e)+'.'+recoveryHelp,'error','form-result');
   }finally{
    if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)
     window.turnstile.reset(turnstileWidgetId);
