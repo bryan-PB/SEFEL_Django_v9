@@ -102,7 +102,7 @@ test('DOCX con ZIP y entradas coherentes pasa comprobación estructural en ambos
   type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
  });
  assert.equal(plausibleDocx(data),true);
- assert.equal(await frontend.verifyFile(file),null);
+ assert.equal(await frontend.verifyFile(file,{allowDocx:true}),null);
 });
 test('ZIP con índice falsificado o macro es rechazado',async()=>{
  const data=buildTestDocx();
@@ -116,6 +116,16 @@ test('ZIP con índice falsificado o macro es rechazado',async()=>{
  });
  assert.notEqual(await frontend.verifyFile(file),null);
 });
+
+
+test('DOCX deshabilitado por defecto, aunque el archivo Word sea estructuralmente correcto',async()=>{
+ const file=new File([buildTestDocx()],'documento.docx',{
+  type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+ });
+ assert.match(await frontend.verifyFile(file),/Word estarán disponibles/);
+ assert.equal(await frontend.verifyFile(file,{allowDocx:true}),null);
+});
+
 test('la migración pendiente permite DOCX tanto en la tabla como en create_request_v4',()=>{
  const sql=readFileSync(new URL('../docs/sql/activar_adjuntos_docx_staging.sql',import.meta.url),'utf8');
  assert.match(sql,/alter table public\.archivo_solicitud add constraint tipo_adjunto/);
