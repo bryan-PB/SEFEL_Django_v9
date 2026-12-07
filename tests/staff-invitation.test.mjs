@@ -137,7 +137,7 @@ test('cuentas antiguas, confirmadas, utilizadas o sin invitación nunca obtienen
 });
 test('no existe ningún borrado automático de cuentas Auth en el flujo de invitaciones',()=>{
  const helper=readFileSync(new URL('../supabase/functions/_shared/staff-invitation.ts',import.meta.url),'utf8');
- const edge=readFileSync(new URL('../supabase/functions/staff-management/index.ts',import.meta.url),'utf8');
+ const edge=readFileSync(new URL('../supabase/functions/staff-management/handler.ts',import.meta.url),'utf8');
  assert.doesNotMatch(helper,/deleteNewInvite|deleteUser\(/);
  assert.doesNotMatch(edge,/auth\.admin\.deleteUser\(/);
  assert.match(edge,/inspectProfiles:async\(id\)/);
@@ -146,7 +146,7 @@ test('no existe ningún borrado automático de cuentas Auth en el flujo de invit
  assert.match(edge,/profile\?\.rol!=='administrador'\|\|!profile\?\.activo/);
 });
 test('errores mal formados y redirecciones externas se rechazan',()=>{
- const edge=readFileSync(new URL('../supabase/functions/staff-management/index.ts',import.meta.url),'utf8');
+ const edge=readFileSync(new URL('../supabase/functions/staff-management/handler.ts',import.meta.url),'utf8');
  assert.match(edge,/Solicitud JSON inválida/);
  assert.match(edge,/if\(raw\.length>8192\)/);
  assert.match(edge,/if\(!allowed\.has\(origin\)\)/);
