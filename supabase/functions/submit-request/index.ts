@@ -125,8 +125,17 @@ Deno.serve(async(req)=>{
    const [emailHash,codeHash]=await Promise.all([
     hashEmail(secret,data.correo),hashCode(secret,challengeId,code)
    ]);
-   // Comprobación y consumo definitivos se ejecutan en la MISMA
-   // transacción PostgreSQL que guarda la cotización (no aquí).
+   // Nunca subir adjuntos con un OTP inválido. El precheck registra intentos
+   // erróneos, vincula el desafío a este UUID y limita reintentos correctos.
+   // La confirmación final sigue siendo atómica con el INSERT en PostgreSQL.
+   const {data:precheckStatus,error:precheckError}=await admin.rpc('sefel_quote_email_precheck',{
+    p_id:challengeId,p_email_hash:emailHash,p_code_hash:codeHash,p_quote_id:id
+   });
+   if(precheckError) return json({error:'No pudimos comprobar el código. Intenta nuevamente.'},503,cors);
+   if(precheckStatus!=='valid')
+    return json({error:'Código incorrecto, vencido o agotado.',
+     fields:{email_otp_code:'Revisa el código o solicita uno nuevo.'}},422,cors);
+   // Consumo definitivo y creación se ejecutan en la MISMA transacción SQL.
    otpContext={challengeId,emailHash,codeHash};
   }
 
