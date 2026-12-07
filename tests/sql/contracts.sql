@@ -120,7 +120,8 @@ BEGIN
   'public.sefel_quote_email_consume(uuid,text,text,text)'::regprocedure,
   'public.sefel_quote_email_cancel(uuid)'::regprocedure,
   'public.sefel_quote_receipt_lookup(uuid,text)'::regprocedure,
-  'public.sefel_quote_request_once(uuid,text,jsonb)'::regprocedure
+  'public.sefel_quote_request_once(uuid,text,jsonb)'::regprocedure,
+  'public.sefel_quote_request_verified_once(uuid,text,jsonb,uuid,text,text,text)'::regprocedure
  ] LOOP
   IF has_function_privilege('anon',f,'EXECUTE')
      OR has_function_privilege('authenticated',f,'EXECUTE')
@@ -149,6 +150,68 @@ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
  PERFORM set_config('sefel.test.uid','',true);
+END $check$;
+
+
+-- Verificación atómica: falla la creación del registro y se revierte
+-- también el consumo del OTP y el contador de envíos.
+DO $check$
+DECLARE
+ challenge uuid='aaaa1111-2222-4222-8222-333333333333';
+ quote_id uuid='bbbb1111-2222-4222-8222-333333333333';
+ email_hash text=repeat('1',64);
+ code_hash text=repeat('2',64);
+ ip_hash text=repeat('3',64);
+ rate_hash text=repeat('4',64);
+ receipt_hash text=repeat('5',64);
+ payload jsonb;
+ result jsonb;
+ rate_before int;
+ failed boolean=false;
+BEGIN
+ IF NOT public.sefel_quote_email_start(challenge,email_hash,ip_hash,code_hash)
+ THEN RAISE EXCEPTION 'No se creó desafío de prueba'; END IF;
+ SELECT count(*) INTO rate_before FROM public.solicitud_rate;
+ payload:=jsonb_build_object(
+  'nombre','Francisca Vergara','correo','francisca@ejemplo.test','telefono','912345678',
+  'empresa_rut',null,'razon_social',null,'acepta_correo',true,
+  'servicio','servicio_inexistente','comuna','Concepción',
+  'descripcion','Instalación de una estructura de soporte para equipos industriales.',
+  'urgente',false,'orden_compra',null,'centro_costo',null,
+  'archivos','[]'::jsonb,'admin_email',null,'prioridad','normal'
+ );
+ BEGIN
+  PERFORM public.sefel_quote_request_verified_once(
+   quote_id,receipt_hash,payload,challenge,email_hash,code_hash,rate_hash
+  );
+ EXCEPTION WHEN OTHERS THEN failed=true;
+ END;
+ IF NOT failed THEN RAISE EXCEPTION 'El servidor aceptó servicio inexistente'; END IF;
+ IF (SELECT consumed_at FROM sefel_private.quote_email_challenge WHERE id=challenge) IS NOT NULL
+  OR (SELECT attempts FROM sefel_private.quote_email_challenge WHERE id=challenge)<>0
+ THEN RAISE EXCEPTION 'OTP fue consumido aunque la cotización falló'; END IF;
+ IF (SELECT count(*) FROM public.solicitud_rate)<>rate_before
+ THEN RAISE EXCEPTION 'Se contabilizó solicitud que nunca se creó'; END IF;
+ IF EXISTS (SELECT 1 FROM sefel_private.quote_receipt WHERE id=quote_id)
+ THEN RAISE EXCEPTION 'Quedó comprobante sin solicitud registrada'; END IF;
+
+ payload:=jsonb_set(payload,'{servicio}','"estructuras"'::jsonb);
+ result:=public.sefel_quote_request_verified_once(
+  quote_id,receipt_hash,payload,challenge,email_hash,code_hash,rate_hash
+ );
+ IF result->>'id'<>quote_id::text OR result->>'folio' IS NULL
+ THEN RAISE EXCEPTION 'No permitió reintentar tras fallo de base de datos'; END IF;
+ IF (SELECT consumed_at FROM sefel_private.quote_email_challenge WHERE id=challenge) IS NULL
+ THEN RAISE EXCEPTION 'No consumió OTP al guardar correctamente'; END IF;
+ IF (SELECT count(*) FROM public.solicitud_rate)<>rate_before+1
+ THEN RAISE EXCEPTION 'Cuota no corresponde a un único envío exitoso'; END IF;
+ result:=public.sefel_quote_request_verified_once(
+  quote_id,receipt_hash,payload,challenge,email_hash,code_hash,rate_hash
+ );
+ IF result->>'replayed'<>'true'
+ THEN RAISE EXCEPTION 'La segunda petición no recuperó el folio'; END IF;
+ IF (SELECT count(*) FROM public.solicitud WHERE id=quote_id)<>1
+ THEN RAISE EXCEPTION 'Cotización duplicada tras confirmar OTP'; END IF;
 END $check$;
 
 SELECT 'SEFEL SQL CONTRACTS OK' AS resultado;
