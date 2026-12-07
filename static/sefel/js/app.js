@@ -575,7 +575,7 @@
   registeredClientsLoadId++;registeredClientsPage=0;registeredClientsSearch='';
   $('account-page-intro').hidden=false;
   $('registered-clients-search').value='';
-  $('registered-clients-body').innerHTML='<tr><td colspan="3">Inicia sesión como administrador para consultar clientes registrados.</td></tr>';
+  $('registered-clients-body').innerHTML='<tr><td colspan="4">Inicia sesión como administrador para consultar clientes registrados.</td></tr>';
   updateHeaderAccount();
   $('operator-password-panel').hidden=true;
   $('operator-password-form').reset();
@@ -961,27 +961,31 @@
   const prev=$('registered-clients-prev'),next=$('registered-clients-next');
   prev.disabled=true;next.disabled=true;
   if(demo){
-   body.innerHTML='<tr><td colspan="3">El listado de cuentas requiere Supabase.</td></tr>';
+   body.innerHTML='<tr><td colspan="4">El listado de cuentas requiere Supabase.</td></tr>';
    feedback.textContent='';
    return;
   }
   feedback.textContent='Buscando cuentas de clientes…';
   const pageSize=50;
-  const {data,error}=await sb.rpc('list_registered_clients',{
-   p_search:registeredClientsSearch,p_limit:pageSize+1,p_offset:registeredClientsPage*pageSize
-  });
+  const params={p_search:registeredClientsSearch,p_limit:pageSize+1,p_offset:registeredClientsPage*pageSize};
+  let {data,error}=await sb.rpc('list_registered_clients_v2',params);
+  let hasConfirmationStatus=!error;
+  if(error?.code==='PGRST202'){
+   ({data,error}=await sb.rpc('list_registered_clients',params));
+   hasConfirmationStatus=false;
+  }
   if(seq!==registeredClientsLoadId||!logged||staffRole!=='administrador')return;
   if(error){
    feedback.textContent='No se pudieron consultar los clientes registrados: '+error.message;
-   body.innerHTML='<tr><td colspan="3">No se pudo cargar la lista.</td></tr>';
+   body.innerHTML='<tr><td colspan="4">No se pudo cargar la lista.</td></tr>';
    return;
   }
   const records=Array.isArray(data)?data:[];
   const visible=records.slice(0,pageSize);
   const hasMore=records.length>pageSize;
   body.innerHTML=visible.map(record=>
-   `<tr><td>${escapeHtml(record.nombre||'—')}</td><td>${escapeHtml(record.correo||'—')}</td><td>${escapeHtml(fdate(record.registrado_en))}</td></tr>`
-  ).join('')||'<tr><td colspan="3">No hay cuentas de clientes registradas que coincidan con la búsqueda.</td></tr>';
+   `<tr><td>${escapeHtml(record.nombre||'—')}</td><td>${escapeHtml(record.correo||'—')}</td><td>${escapeHtml(fdate(record.registrado_en))}</td><td>${hasConfirmationStatus?(record.confirmado?'Confirmada':'Pendiente de confirmación'):'No disponible'}</td></tr>`
+  ).join('')||'<tr><td colspan="4">No hay cuentas de clientes registradas que coincidan con la búsqueda.</td></tr>';
   prev.disabled=registeredClientsPage===0;
   next.disabled=!hasMore;
   $('registered-clients-page-label').textContent=visible.length
