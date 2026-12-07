@@ -277,7 +277,7 @@
  }
  async function invokeFunction(name,body){
   const {data:result,error}=await sb.functions.invoke(name,{body});
-  if(error){let desc=null;try{desc=await error.context?.json();}catch{}const failure=new Error(desc?.error||error.message);failure.fields=desc?.fields||null;throw failure;}
+  if(error){let desc=null;try{desc=await error.context?.json();}catch{}const failure=new Error(desc?.error||error.message);failure.fields=desc?.fields||null;failure.reviewRequired=desc?.requiere_revision===true;throw failure;}
   if(result?.error)throw new Error(result.error);
   return result;
  }
@@ -1180,7 +1180,12 @@
    $('staff-name').removeAttribute('aria-invalid');
    $('staff-email').removeAttribute('aria-invalid');
    await fetchStaff();
-  }catch(e){$('staff-feedback').textContent=formatError(e);}finally{button.disabled=false;}
+  }catch(e){
+   const detail=formatError(e);
+   $('staff-feedback').textContent=e?.reviewRequired
+    ? detail+' No vuelvas a invitar ese correo hasta comprobar su estado en Supabase Auth y Personal autorizado.'
+    : detail;
+  }finally{button.disabled=false;}
  }
  function openPasswordChange(){
   if(demo||!logged)return;
