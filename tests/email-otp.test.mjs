@@ -38,11 +38,18 @@ test('HMAC asocia el código al desafío y al correo',async()=>{
 test('RPC OTP no se concede a roles públicos y usa bloqueo al consumir',()=>{
  const sql=file('docs/sql/email_verificacion_cotizaciones_staging.sql');
  assert.match(sql,/revoke all on function public\.sefel_quote_email_start\([\s\S]*?from public, anon, authenticated/i);
- assert.match(sql,/grant execute on function public\.sefel_quote_email_consume\(uuid,text,text\) to service_role/i);
+ assert.match(sql,/grant execute on function public\.sefel_quote_email_consume\(uuid,text,text,text\) to service_role/i);
  assert.match(sql,/for update/);
  assert.match(sql,/consumed_at is not null/);
  assert.match(sql,/attempts>=5/);
  assert.match(sql,/expires_at<=now\(\)/);
+ const wrongCode=sql.indexOf("if row_data.code_hash<>p_code_hash then");
+ const rateCount=sql.indexOf("public.check_and_record_submission(p_rate_hash)");
+ const marked=sql.indexOf("set consumed_at=now(), attempts=attempts+1");
+ assert.ok(wrongCode>0&&wrongCode<rateCount&&rateCount<marked,
+  'solo después de validar el código debe descontarse cuota de cotizaciones');
+ assert.match(sql,/update sefel_private\.quote_email_challenge\s+set consumed_at=now\(\)\s+where id=p_id and consumed_at is null/);
+
  assert.doesNotMatch(sql,/grant (?:all|select|insert|update) on sefel_private\.quote_email_challenge to (?:anon|authenticated)/i);
 });
 test('la verificación permanece desactivada hasta configurar staging',()=>{
@@ -57,6 +64,11 @@ test('la verificación permanece desactivada hasta configurar staging',()=>{
  assert.match(challenge,/isValidTurnstileResult/);
  assert.match(challenge,/sefel_quote_email_start/);
  assert.match(submit,/sefel_quote_email_consume/);
+ assert.match(submit,/if\(!emailOtpEnabled\)\{/);
+ assert.match(submit,/p_rate_hash:ipHash/);
+ assert.match(submit,/verificationStatus==='rate_limited'/);
+ assert.match(submit,/verificationStatus!=='verified'/);
+
  assert.match(app,/quoteEmailChallenge/);
  assert.match(app,/quote-email-challenge/);
  assert.match(form,/id="request-email-verification" hidden/);
