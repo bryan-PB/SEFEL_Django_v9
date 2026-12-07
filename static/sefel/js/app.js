@@ -26,7 +26,7 @@
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
- let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0,staffAccessEpoch=0,staffRecheckInFlight=false,lastStaffRecheck=0,lastConfirmationResendAt=0; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
+ let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0,staffAccessEpoch=0,staffRecheckInFlight=false,lastStaffRecheck=0,lastConfirmationResendAt=0,authViewCheckId=0; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
  function currentServices(){return demo?data.services:liveServices;}
@@ -536,7 +536,11 @@
   sb=window.supabase.createClient(cfg.supabaseUrl,cfg.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
   sb.auth.onAuthStateChange((event,session)=>{
    if(event==='PASSWORD_RECOVERY')passwordFlow='recovery';
-   if(event==='SIGNED_OUT')passwordFlow=null;
+   if(event==='SIGNED_OUT'){
+    // Invalidar de inmediato las consultas de perfiles que iniciaron antes del logout.
+    authViewCheckId++;
+    passwordFlow=null;
+   }
    if(!['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT','PASSWORD_RECOVERY'].includes(event))return;
    // Las llamadas de Auth deben ejecutarse fuera del callback para evitar bloqueos.
    setTimeout(()=>{
@@ -603,6 +607,7 @@
   }finally{staffRecheckInFlight=false;}
  }
  async function displayAuth(){
+  const checkId=++authViewCheckId;
   const previousAuthorizedStaff=logged&&staffRole!=='cliente';
   const previousStaffRole=staffRole,previousStaffEmail=staffEmail;
   if(demo){
@@ -610,21 +615,30 @@
    logged=logged===true;staffName=logged?(staffRole==='operador'?'Operador':'Administrador'):'';
   }else if(!sb)return;
   else{
+   // Calcular el resultado sin tocar el estado global hasta completar las consultas.
+   // Si hay cierre o cambio de sesión durante un await, descartar su respuesta.
+   let nextLogged=false,nextRole='consulta',nextName='',nextEmail='';
    const {data:{user},error}=await sb.auth.getUser();
+   if(checkId!==authViewCheckId)return;
    if(!error&&user){
-    const {data:profile,error:staffError}=await sb.from('administrador').select('nombre,rol,activo').eq('id',user.id).maybeSingle();
+    const {data:profile,error:staffError}=await sb.from('administrador')
+     .select('nombre,rol,activo').eq('id',user.id).maybeSingle();
+    if(checkId!==authViewCheckId)return;
     if(staffError)throw staffError;
-    staffEmail=user.email||'';
+    nextEmail=user.email||'';
     if(profile){
      // El personal inactivo no puede registrarse como cliente para evadir restricciones.
-     logged=!!profile.activo;staffRole=profile.rol||'consulta';
-     staffName=logged?String(profile.nombre||'').replace(/\s+/g,' ').trim():'';
+     nextLogged=!!profile.activo;nextRole=profile.rol||'consulta';
+     nextName=nextLogged?String(profile.nombre||'').replace(/\s+/g,' ').trim():'';
     }else{
      const customer=await loadClientProfile(user);
-     logged=!!customer;staffRole=customer?'cliente':'consulta';
-     staffName=customer?String(customer.nombre||'').replace(/\s+/g,' ').trim():'';
+     if(checkId!==authViewCheckId)return;
+     nextLogged=!!customer;nextRole=customer?'cliente':'consulta';
+     nextName=customer?String(customer.nombre||'').replace(/\s+/g,' ').trim():'';
     }
-   }else{logged=false;staffRole='consulta';staffName='';staffEmail='';}
+   }
+   if(checkId!==authViewCheckId)return;
+   logged=nextLogged;staffRole=nextRole;staffName=nextName;staffEmail=nextEmail;
   }
   if(previousAuthorizedStaff&&(!logged||staffRole==='cliente'||
       previousStaffRole!==staffRole||previousStaffEmail!==staffEmail)){
@@ -703,8 +717,11 @@
   }finally{button.disabled=false;}
  }
  async function signOut(){
-  if(!demo&&sb)await sb.auth.signOut();
+  authViewCheckId++;
+  // Ocultar inmediatamente cualquier contenido privado, aun si Auth tarda
+  // en responder al cierre de sesión.
   clearStaffPrivateState();
+  if(!demo&&sb)await sb.auth.signOut();
   logged=false;passwordFlow=null;signupOpen=false;staffName='';staffEmail='';selectedRequest=null;
   registeredClientsLoadId++;registeredClientsPage=0;registeredClientsSearch='';
   $('account-page-intro').hidden=false;
