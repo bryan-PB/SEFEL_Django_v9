@@ -7,8 +7,9 @@ on:
       - 'supabase/functions/**'
       - 'tests/validaciones_chile.test.mjs'
       - 'tests/email-otp.test.mjs'
+      - 'tests/staff-revocation.test.mjs'
       - 'tests/quote-recovery.test.mjs'
-      - 'tests/solicitud-contacto-snapshot.test.mjs'
+      - 'tests/solicitud-contacto-snapshot.test.mjs tests/staff-revocation.test.mjs'
       - '.github/workflows/validaciones.yml'
   workflow_dispatch:
 jobs:
