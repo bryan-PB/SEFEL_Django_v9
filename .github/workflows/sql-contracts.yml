@@ -51,6 +51,13 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f docs/sql/recuperacion_cotizacion_staging.sql
       - name: Aplicar SQL listado administrativo
         run: psql -v ON_ERROR_STOP=1 -f docs/sql/listado_clientes_v2_por_revisar.sql
+      - name: Probar directorio de clientes pendiente y confirmado sin acceso externo
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/client-directory-v2.sql
+      - name: Comprobar instalación SQL repetida sin perder datos
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/sql/email_verificacion_cotizaciones_staging.sql
+          psql -v ON_ERROR_STOP=1 -f docs/sql/recuperacion_cotizacion_staging.sql
+          psql -v ON_ERROR_STOP=1 -f docs/sql/listado_clientes_v2_por_revisar.sql
       - name: Ejecutar contratos SQL completos
         run: psql -v ON_ERROR_STOP=1 -f tests/sql/contracts.sql
       - name: Verificar envíos concurrentes e idempotencia
