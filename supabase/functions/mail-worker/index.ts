@@ -50,7 +50,14 @@ Deno.serve(async(req:Request)=>{
  let sent=0,failed=0;
  for(const item of items){
  try{
- const {data:request,error:re}=await sup.from('solicitud').select('folio,comuna,prioridad,urgente,contacto_nombre,servicio:servicio_id(nombre),cliente:cliente_id(nombre)').eq('id',item.solicitud_id).single();if(re)throw re;
+ // La instantánea se activa SOLO después de instalar sus columnas en solicitud.
+ // Mientras tanto la consulta mantiene compatibilidad con la base publicada.
+ const fields=Deno.env.get('ENABLE_QUOTE_CONTACT_SNAPSHOTS')==='true'
+  ? 'folio,comuna,prioridad,urgente,contacto_nombre,servicio:servicio_id(nombre),cliente:cliente_id(nombre)'
+  : 'folio,comuna,prioridad,urgente,servicio:servicio_id(nombre),cliente:cliente_id(nombre)';
+ const {data:request,error:re}=await sup.from('solicitud')
+  .select(fields).eq('id',item.solicitud_id).single();
+ if(re)throw re;
  const folio='SEF-'+String(request.folio).padStart(6,'0');
  // Las relaciones many-to-one regresan un objeto; tipar explícitamente la forma
  // tras la consulta para que Deno no infiera erróneamente arreglos.
