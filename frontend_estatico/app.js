@@ -535,12 +535,11 @@
   if(['invite','recovery'].includes(linkType))passwordFlow=linkType;
   sb=window.supabase.createClient(cfg.supabaseUrl,cfg.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
   sb.auth.onAuthStateChange((event,session)=>{
+   // Los eventos que cambian la identidad invalidan respuestas de verificaciones
+   // iniciadas con una sesión anterior, incluso antes del siguiente setTimeout.
+   if(['SIGNED_IN','SIGNED_OUT','PASSWORD_RECOVERY'].includes(event))authViewCheckId++;
    if(event==='PASSWORD_RECOVERY')passwordFlow='recovery';
-   if(event==='SIGNED_OUT'){
-    // Invalidar de inmediato las consultas de perfiles que iniciaron antes del logout.
-    authViewCheckId++;
-    passwordFlow=null;
-   }
+   if(event==='SIGNED_OUT')passwordFlow=null;
    if(!['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT','PASSWORD_RECOVERY'].includes(event))return;
    // Las llamadas de Auth deben ejecutarse fuera del callback para evitar bloqueos.
    setTimeout(()=>{
