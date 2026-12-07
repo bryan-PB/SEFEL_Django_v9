@@ -7,6 +7,12 @@
 
 Permitir que el propietario pruebe el sitio cuando se publique la versión corregida, evitando mostrar funciones que todavía no son compatibles con el Supabase actualmente publicado. **Este documento no confirma que el PR se haya desplegado ni autoriza automáticamente su fusión.**
 
+## Estado integrado: RPC del directorio de clientes V2
+
+El **7 de diciembre de 2026** se instaló en Supabase productivo, de forma aislada, la migración de solo lectura `sefel_client_directory_v2_admin_only`. Se verificó acceso correcto del administrador a cinco cuentas Auth aún pendientes de confirmar, y denegación para operador, cliente no administrador y visitante. No se modificaron cuentas, cotizaciones, adjuntos ni perfiles. Reversión segura en `docs/sql/rollback_directorio_clientes_v2.sql`.
+
+**Este cambio no actualiza la página publicada:** la nueva sección de clientes requiere publicar el frontend corregido de la rama después de revisar el resto de compatibilidades. La vista previa mantiene modo demo.
+
 ## Vista previa segura en Netlify (PR #25)
 
 Netlify publica automáticamente una vista previa de cada actualización de este Pull Request, sin sustituir la página principal. **No es un entorno Supabase de staging**: es una copia de la interfaz web.
@@ -47,9 +53,9 @@ La interfaz ofrece JPG, PNG y PDF. Word estará disponible después de aplicar l
 
 ## Clientes registrados
 
-La página nueva consulta primero `list_registered_clients_v2` y, si todavía no existe, utiliza la RPC antigua `list_registered_clients`. La función antigua solo presenta clientes con perfil `cuenta_cliente`.
+La página nueva consulta primero `list_registered_clients_v2`, **ya instalada y validada en Supabase**, y mantiene la RPC antigua `list_registered_clients` como fallback. La función antigua solo presenta clientes con perfil `cuenta_cliente`.
 
-En la comprobación de solo lectura del 7 de diciembre: **5 usuarios Auth marcados como clientes, 0 perfiles en cuenta_cliente**. Por eso el listado puede seguir vacío hasta que se revise y despliegue `docs/sql/listado_clientes_v2_por_revisar.sql`. No se deben convertir visitantes que solo cotizan en cuentas registradas.
+En la comprobación de solo lectura del 7 de diciembre: **5 usuarios Auth marcados como clientes, 0 perfiles en cuenta_cliente**. El listado antiguo de la página pública seguirá vacío **hasta que se publique el frontend corregido**; no es necesario volver a ejecutar la migración V2. No se deben convertir visitantes que solo cotizan en cuentas registradas.
 
 ## Secuencia sugerida
 
