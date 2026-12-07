@@ -12,8 +12,8 @@ CREATE TABLE sefel_private.quote_email_challenge (
  consumed_at timestamptz
 );
 INSERT INTO sefel_private.quote_email_challenge(
- id,email_hash,ip_hash,code_hash,attempts
+ id,email_hash,ip_hash,code_hash,attempts,created_at
 ) VALUES (
  '96000000-0000-4000-8000-000000000001',
- repeat('a',64),repeat('b',64),repeat('c',64),2
+ repeat('a',64),repeat('b',64),repeat('c',64),2,now()-interval '2 days'
 );
