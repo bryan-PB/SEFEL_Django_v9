@@ -218,11 +218,20 @@
   if(v.corporativo&&!rutOk(v.rut_empresa))e.rut_empresa='RUT inválido: revisa el dígito verificador.';
   if(v.corporativo)e.razon_social=V.company(v.razon_social);
   if(!v.acepta_datos)e.acepta_datos='Debes aceptar el tratamiento de datos.';
-  const validTypes=['image/jpeg','image/png','application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+  const allowDocx=cfg.allowQuoteDocx===true;
+  const docxMime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const validTypes=['image/jpeg','image/png','application/pdf',...(allowDocx?[docxMime]:[])];
+  const validExtension=allowDocx?/\.(png|jpe?g|pdf|docx)$/i:/\.(png|jpe?g|pdf)$/i;
+  const supportedMessage=allowDocx?'Solo JPG, PNG, PDF o Word (.docx).':'Solo JPG, PNG o PDF.';
   if(files.length>3)e.archivos='Se permiten hasta 3 archivos.';
   if(files.reduce((total,f)=>total+f.size,0)>18*1048576)e.archivos='Máximo 18 MB de archivos en total.';
-  for(const file of files){if(file.size===0||file.size>10*1048576)e.archivos='Cada archivo debe tener un máximo de 10 MB.';if(!validTypes.includes(file.type) && !( /\.docx$/i.test(file.name) && ['', 'application/zip','application/octet-stream'].includes(file.type)))e.archivos='Solo JPG, PNG, PDF o DOCX.';
-   if(!/\.(png|jpe?g|pdf|docx)$/i.test(file.name))e.archivos='Solo JPG, PNG, PDF o DOCX.';}
+  for(const file of files){
+   if(file.size===0||file.size>10*1048576)e.archivos='Cada archivo debe tener un máximo de 10 MB.';
+   if(!validTypes.includes(file.type) && !(allowDocx&&/\.docx$/i.test(file.name)
+      && ['','application/zip','application/octet-stream'].includes(file.type)))
+    e.archivos=supportedMessage;
+   if(!validExtension.test(file.name))e.archivos=supportedMessage;
+  }
   return Object.fromEntries(Object.entries(e).filter(([,m])=>!!m));
  }
  async function initCommunes(){
@@ -347,7 +356,7 @@
   button.textContent=needsEmailOtp&&!quoteEmailChallenge?'Solicitando código...':'Guardando solicitud...';
   try{
    for(const file of files){
-    const fileError=await V.verifyFile(file);
+    const fileError=await V.verifyFile(file,{allowDocx:cfg.allowQuoteDocx===true});
     if(fileError)throw new Error(file.name+': '+fileError);
    }
    // Paso 1: solicitar un código real; todavía no se guarda la cotización.
@@ -1412,6 +1421,13 @@
   $('generate-code').addEventListener('click',generateCode);
  }
  function init(){
+  // No ofrecer Word antes de que Storage, Edge y PostgreSQL estén preparados.
+  const quoteDocxEnabled=cfg.allowQuoteDocx===true;
+  $('req-files').accept=quoteDocxEnabled
+   ? '.jpg,.jpeg,.png,.pdf,.docx,image/jpeg,image/png,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+   : '.jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf';
+  $('req-file-types').textContent=(quoteDocxEnabled?'JPG, PNG, PDF o Word (.docx)':'JPG, PNG o PDF')
+   +' · máximo 10 MB por archivo · 3 archivos · 18 MB en total.';
   initThemePicker();
   attachEvents();
   document.querySelector('.demo-cleanup').hidden=!demo;
