@@ -1106,8 +1106,10 @@
  }
  async function fetchStaff(){
   if(!logged||staffRole!=='administrador')return;
+  const currentEpoch=staffAccessEpoch;
   if(demo){$('staff-list').innerHTML='<p class="muted">Las invitaciones requieren conexión a Supabase.</p>';return;}
   const result=await invokeFunction('staff-management',{action:'list'});
+  if(currentEpoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
   staffRecords=result.usuarios||[];
   $('staff-list').innerHTML=staffRecords.map(user=>{
    return `<div class="service-manager-item"><div><strong>${escapeHtml(user.nombre)}</strong><small>${escapeHtml(user.correo)} · ${escapeHtml(user.rol)} · ${user.activo?'Activo':'Inactivo'}</small></div>${user.rol==='operador'?`<button type="button" class="btn btn-secondary small" data-toggle-user="${escapeHtml(user.id)}">${user.activo?'Desactivar':'Activar'}</button>`:''}</div>`;
