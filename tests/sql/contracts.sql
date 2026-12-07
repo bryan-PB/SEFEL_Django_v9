@@ -117,6 +117,7 @@ DECLARE f regprocedure;
 BEGIN
  FOREACH f IN ARRAY ARRAY[
   'public.sefel_quote_email_start(uuid,text,text,text)'::regprocedure,
+  'public.sefel_quote_email_precheck(uuid,text,text,uuid)'::regprocedure,
   'public.sefel_quote_email_consume(uuid,text,text,text)'::regprocedure,
   'public.sefel_quote_email_cancel(uuid)'::regprocedure,
   'public.sefel_quote_receipt_lookup(uuid,text)'::regprocedure,
@@ -153,6 +154,39 @@ BEGIN
 END $check$;
 
 
+-- Prevalidación del correo: rechaza errores antes de Storage,
+-- registra intentos falsos y limita cuántas veces se puede usar un código válido.
+DO $check$
+DECLARE
+ challenge uuid='a0101010-1010-4010-8010-101010101010';
+ quote_id uuid='b0101010-1010-4010-8010-101010101010';
+ other_quote uuid='c0101010-1010-4010-8010-101010101010';
+ email_hash text=repeat('7',64);
+ code_hash text=repeat('8',64);
+ ip_hash text=repeat('6',64);
+ other_hash text=repeat('9',64);
+ v_count int;
+BEGIN
+ IF NOT public.sefel_quote_email_start(challenge,email_hash,ip_hash,code_hash)
+ THEN RAISE EXCEPTION 'No se creó desafío de prevalidación'; END IF;
+ IF public.sefel_quote_email_precheck(challenge,email_hash,other_hash,quote_id)<>'invalid'
+ THEN RAISE EXCEPTION 'Código incorrecto fue aceptado'; END IF;
+ SELECT attempts INTO v_count FROM sefel_private.quote_email_challenge WHERE id=challenge;
+ IF v_count<>1 THEN RAISE EXCEPTION 'No se registró intento de código incorrecto'; END IF;
+ IF public.sefel_quote_email_precheck(challenge,email_hash,code_hash,quote_id)<>'valid'
+ THEN RAISE EXCEPTION 'Código correcto rechazado'; END IF;
+ IF public.sefel_quote_email_precheck(challenge,email_hash,code_hash,other_quote)<>'invalid'
+ THEN RAISE EXCEPTION 'El mismo código se vinculó a otra cotización'; END IF;
+ IF public.sefel_quote_email_precheck(challenge,email_hash,code_hash,quote_id)<>'valid'
+   OR public.sefel_quote_email_precheck(challenge,email_hash,code_hash,quote_id)<>'valid'
+ THEN RAISE EXCEPTION 'Reintentos acotados fueron rechazados'; END IF;
+ IF public.sefel_quote_email_precheck(challenge,email_hash,code_hash,quote_id)<>'invalid'
+ THEN RAISE EXCEPTION 'El desafío permite más de 3 subidas válidas'; END IF;
+ IF (SELECT submission_id FROM sefel_private.quote_email_challenge WHERE id=challenge)<>quote_id
+  OR (SELECT prechecks FROM sefel_private.quote_email_challenge WHERE id=challenge)<>3
+ THEN RAISE EXCEPTION 'No se guardó vínculo y límite de prechecks'; END IF;
+END $check$;
+
 -- Verificación atómica: falla la creación del registro y se revierte
 -- también el consumo del OTP y el contador de envíos.
 DO $check$
@@ -171,6 +205,8 @@ DECLARE
 BEGIN
  IF NOT public.sefel_quote_email_start(challenge,email_hash,ip_hash,code_hash)
  THEN RAISE EXCEPTION 'No se creó desafío de prueba'; END IF;
+ IF public.sefel_quote_email_precheck(challenge,email_hash,code_hash,quote_id)<>'valid'
+ THEN RAISE EXCEPTION 'El OTP correcto no pasó validación previa'; END IF;
  SELECT count(*) INTO rate_before FROM public.solicitud_rate;
  payload:=jsonb_build_object(
   'nombre','Francisca Vergara','correo','francisca@ejemplo.test','telefono','912345678',
