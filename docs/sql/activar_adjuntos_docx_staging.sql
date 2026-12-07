@@ -67,7 +67,8 @@ begin
    'application/vnd.openxmlformats-officedocument.wordprocessingml.document') or
   (v_arch->>'ruta_storage') !~ (
    '^solicitudes/' || p_id::text ||
-   '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|pdf|docx)
+   '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|pdf|docx)$'
+  ) then raise exception 'Adjunto inválido o asociado a otra solicitud';end if;
   insert into public.archivo_solicitud(solicitud_id,nombre_original,ruta_storage,tipo_mime,tamano_bytes)
   values(p_id,left(v_arch->>'nombre_original',200),v_arch->>'ruta_storage',v_arch->>'tipo_mime',(v_arch->>'tamano_bytes')::int);
  end loop;
