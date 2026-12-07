@@ -23,3 +23,9 @@ jobs:
           deno check supabase/functions/quote-email-challenge/index.ts
           deno check supabase/functions/mail-worker/index.ts
           deno check supabase/functions/staff-management/index.ts
+          deno check supabase/functions/staff-management/handler.ts
+          deno check supabase/functions/tests/staff-management-http.test.ts
+      - name: Probar endpoints HTTP de gestión de operadores sin red externa
+        env:
+          ALLOWED_ORIGINS: https://staging.sefel.test
+        run: deno test --allow-env supabase/functions/tests/staff-management-http.test.ts
