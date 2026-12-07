@@ -566,11 +566,22 @@
   for(const id of [
    'requests-body','stats','project-list','email-body','staff-list',
    'registered-clients-body','request-detail','registered-clients-feedback',
-   'staff-feedback'
+   'staff-feedback','assets-list','project-feedback','service-feedback',
+   'service-admin-list','project-client','assets-project','registered-clients-page-label'
   ]){
    const el=$(id);
    if(el)el.textContent='';
   }
+  // Los select contienen nombres y correos de clientes obtenidos de Supabase;
+  // borrar las opciones, no solo el valor seleccionado.
+  $('project-client').innerHTML='<option value="">Sin cliente asociado</option>';
+  $('assets-project').innerHTML='<option value="">Selecciona un proyecto</option>';
+  for(const id of ['project-form','service-add-form','staff-invite-form']){
+   const form=$(id);
+   if(typeof form?.reset==='function')form.reset();
+  }
+  $('assets-file').value='';
+  $('registered-clients-search').value='';
   $('request-detail').hidden=true;
  }
  // Solo revalidar al volver a la intranet, no con cada pulsación de tecla.
@@ -1055,10 +1066,15 @@
   renderAssets();
  }
  async function renderAssets(){
+  const currentEpoch=staffAccessEpoch;
+  if(!demo&&(!logged||staffRole!=='administrador'))return;
   const id=$('assets-project').value;
   if(!id){$('assets-list').innerHTML='<p class="muted">Selecciona un proyecto para consultar sus archivos.</p>';return;}
   if(demo){const records=data.assets.filter(a=>a.proyecto_id===id);$('assets-list').innerHTML=records.map(a=>`<div class="asset-item">📎 ${escapeHtml(a.nombre||a.descripcion||'Archivo')} · ${a.kind==='foto'?'Foto':'Documento'} ${a.visible_cliente?'· visible al cliente':''}</div>`).join('')||'<p class="muted">Sin archivos.</p>';return;}
   const [p,d]=await Promise.all([sb.from('foto_proyecto').select('*').eq('proyecto_id',id),sb.from('documento_proyecto').select('*').eq('proyecto_id',id)]);
+  // Una respuesta de red que llega después de cerrar sesión o revocar el rol
+  // nunca debe volver a mostrar nombres de archivos privados.
+  if(currentEpoch!==staffAccessEpoch||!logged||staffRole!=='administrador'||$('assets-project').value!==id)return;
   if(p.error||d.error){$('assets-list').textContent='No se pudo consultar los archivos.';return;}
   const items=[...(p.data||[]).map(a=>({name:a.descripcion||'Foto de avance',type:'Foto'})),...(d.data||[]).map(a=>({name:a.nombre,type:a.visible_cliente?'Documento visible':'Documento privado'}))];
   $('assets-list').innerHTML=items.map(a=>`<div class="asset-item">📎 ${escapeHtml(a.name)} · ${a.type}</div>`).join('')||'<p class="muted">Sin archivos.</p>';
