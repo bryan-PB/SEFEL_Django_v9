@@ -59,14 +59,14 @@ BEGIN
  IF NOT public.sefel_quote_email_start(challenge,email_hash,ip_hash,valid_hash)
  THEN RAISE EXCEPTION 'No se creó desafío'; END IF;
  SELECT count(*) INTO count_before FROM public.solicitud_rate;
- status:=public.sefel_quote_email_consume(challenge,email_hash,wrong_hash,'unica-ip-cotizacion');
+ status:=public.sefel_quote_email_consume(challenge,email_hash,wrong_hash,repeat('9',64));
  IF status<>'invalid' OR (SELECT count(*) FROM public.solicitud_rate)<>count_before
  THEN RAISE EXCEPTION 'Código erróneo consumió cuota'; END IF;
- status:=public.sefel_quote_email_consume(challenge,email_hash,valid_hash,'unica-ip-cotizacion');
+ status:=public.sefel_quote_email_consume(challenge,email_hash,valid_hash,repeat('9',64));
  IF status<>'verified' THEN RAISE EXCEPTION 'Código válido no verificado'; END IF;
  IF (SELECT count(*) FROM public.solicitud_rate)<>count_before+1
  THEN RAISE EXCEPTION 'No se registró cuota para código válido'; END IF;
- IF public.sefel_quote_email_consume(challenge,email_hash,valid_hash,'unica-ip-cotizacion')<>'invalid'
+ IF public.sefel_quote_email_consume(challenge,email_hash,valid_hash,repeat('9',64))<>'invalid'
  THEN RAISE EXCEPTION 'Código pudo reutilizarse'; END IF;
  IF NOT public.sefel_quote_email_start(challenge2,email_hash,ip_hash,valid_hash)
  THEN RAISE EXCEPTION 'No se creó segundo desafío'; END IF;
