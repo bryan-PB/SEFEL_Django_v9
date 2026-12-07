@@ -39,6 +39,11 @@ test('RPC OTP no se concede a roles públicos y usa bloqueo al consumir',()=>{
  const sql=file('docs/sql/email_verificacion_cotizaciones_staging.sql');
  assert.match(sql,/revoke all on function public\.sefel_quote_email_start\([\s\S]*?from public, anon, authenticated/i);
  assert.match(sql,/grant execute on function public\.sefel_quote_email_consume\(uuid,text,text,text\) to service_role/i);
+ assert.match(sql,/revoke all on function public\.sefel_quote_email_precheck\(uuid,text,text,uuid\) from public, anon, authenticated/i);
+ assert.match(sql,/grant execute on function public\.sefel_quote_email_precheck\(uuid,text,text,uuid\) to service_role/i);
+ assert.match(sql,/prechecks smallint not null default 0 check \(prechecks between 0 and 3\)/i);
+ assert.match(sql,/submission_id uuid/i);
+
  assert.match(sql,/for update/);
  assert.match(sql,/consumed_at is not null/);
  assert.match(sql,/attempts>=5/);
@@ -91,5 +96,24 @@ test('OTP se consume en la misma transacción que la cotización definitiva',()=
  assert.match(wrapper,/pg_catalog\.pg_advisory_xact_lock/);
  assert.match(wrapper,/GRANT EXECUTE ON FUNCTION public\.sefel_quote_request_verified_once\(uuid,text,jsonb,uuid,text,text,text\)\s+TO service_role/i);
  assert.match(submit,/otpContext=\{challengeId,emailHash,codeHash\}/);
+ assert.match(submit,/admin\.rpc\('sefel_quote_email_precheck'/);
+ const precheckIndex=submit.indexOf("admin.rpc('sefel_quote_email_precheck'");
+ const storageIndex=submit.indexOf("admin.storage.from('adjuntos').upload");
+ assert.ok(precheckIndex>0&&storageIndex>precheckIndex,'No subir archivos antes de comprobar OTP');
+ assert.match(wrapper,/AND submission_id=p_id AND prechecks>0/);
+
  assert.match(submit,/admin\.rpc\('sefel_quote_request_verified_once'/);
+});
+
+
+test('la prevalidación limita los reintentos y vincula el código a un UUID único',()=>{
+ const sql=file('docs/sql/email_verificacion_cotizaciones_staging.sql');
+ const pre=sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION public.sefel_quote_email_precheck'));
+ assert.match(pre,/row_data\.prechecks>=3/);
+ assert.match(pre,/row_data\.submission_id<>p_quote_id/);
+ assert.match(pre,/set attempts=attempts\+1/i);
+ assert.match(pre,/submission_id=coalesce\(submission_id,p_quote_id\)/);
+ const contract=file('tests/sql/contracts.sql');
+ assert.match(contract,/El mismo código se vinculó a otra cotización/);
+ assert.match(contract,/El desafío permite más de 3 subidas válidas/);
 });
