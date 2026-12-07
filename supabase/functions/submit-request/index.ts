@@ -1,6 +1,7 @@
 import {COMUNAS} from '../_shared/comunas.ts';
 import {validChallengeId,validEmailCode,checkEmailOtpSecret,hashEmail,hashCode} from '../_shared/email-otp.ts';
 import {createClient} from 'npm:@supabase/supabase-js@2';
+import {fileManifestWithDigests} from '../_shared/file-manifest.ts';
 import {parseHostnames,isValidTurnstileResult} from '../_shared/turnstile.ts';
 import {json,getCors,isAllowedOrigin,getAdminClient,validateRequest,rutNormalized,sniffMime,plausibleFileStructure,plausibleDocx,DOCX_MIME,MAX_FILE,MAX_TOTAL,keyedHash,safeName} from '../_shared/core.ts';
 
@@ -37,13 +38,23 @@ Deno.serve(async(req)=>{
   const suppliedProof=String(form.get('submission_proof')||'');
   if(receiptsEnabled&&!/^[a-f0-9]{64}$/.test(suppliedProof))
    return json({error:'Falta comprobante de envío válido.'},422,cors);
-  // Vincula el comprobante al contenido enviado y al manifiesto de adjuntos.
-  // Cambiar datos después de perder la respuesta no permite mostrar un folio
-  // antiguo como si correspondiera a los nuevos datos del formulario.
-  const requestManifest=JSON.stringify({
-   data,files:form.getAll('archivos').map(file=>file instanceof File
-    ? {name:file.name,size:file.size,type:file.type} : {invalid:true})
-  });
+  const quoteDocxEnabled=Deno.env.get('ENABLE_QUOTE_DOCX')==='true';
+  const supportedFormats=quoteDocxEnabled?'JPG, PNG, PDF o Word (.docx)':'JPG, PNG o PDF';
+  const files=form.getAll('archivos');
+  // Comprobar los límites ANTES de leer archivos completos para SHA-256.
+  if(files.length>3)return json({error:'Se permiten máximo 3 adjuntos por solicitud.'},422,cors);
+  let total=0;
+  for(const file of files){
+   if(!(file instanceof File))return json({error:'Adjunto no válido.'},422,cors);
+   total+=file.size;
+   if(file.size===0||file.size>MAX_FILE)
+    return json({error:safeName(file.name)+': máximo 10 MB por archivo.'},422,cors);
+   if(total>MAX_TOTAL)return json({error:'Máximo 18 MB sumando todos los archivos.'},422,cors);
+  }
+  // La prueba de recuperación depende de los BYTES, no solo del MIME y el nombre.
+  const requestManifest=receiptsEnabled?JSON.stringify({
+   data,files:await fileManifestWithDigests(files as File[])
+  }):null;
   const proofHash=receiptsEnabled
    ? await keyedHash(Deno.env.get('ACCESS_HASH_SECRET')!,
       'sefel-quote-receipt:'+id+':'+suppliedProof+':'+requestManifest)
@@ -62,19 +73,10 @@ Deno.serve(async(req)=>{
   const errs=validateRequest(data,{serviceIds:(availableServices||[]).map(x=>x.id),validCommunes:COMUNAS});
   if(!['normal','urgente','flexible'].includes(data.prioridad))errs.prioridad='Selecciona una prioridad válida.';
   if(Object.keys(errs).length) return json({error:'Revisa los campos',fields:errs},422,cors);
-  // El formato Word requiere tres capas preparadas: función Edge, SQL y Storage.
-  // Desactivado por defecto para que un despliegue gradual no rompa cotizaciones.
-  const quoteDocxEnabled=Deno.env.get('ENABLE_QUOTE_DOCX')==='true';
-  const supportedFormats=quoteDocxEnabled?'JPG, PNG, PDF o Word (.docx)':'JPG, PNG o PDF';
-  const files=form.getAll('archivos');
-  if(files.length>3) return json({error:'Se permiten máximo 3 adjuntos por solicitud.'},422,cors);
-  let total=0;
+  // Comprobar también la firma y el tipo real de todos los archivos.
   const pending=[];
   for(const file of files){
-   if(!(file instanceof File)) return json({error:'Adjunto no válido.'},422,cors);
-   total+=file.size;
-   if(file.size===0||file.size>MAX_FILE) return json({error:`${safeName(file.name)}: máximo 10 MB por archivo.`},422,cors);
-   if(total>MAX_TOTAL) return json({error:'Máximo 18 MB sumando todos los archivos.'},422,cors);
+   if(!(file instanceof File))return json({error:'Adjunto no válido.'},422,cors);
    const mime=sniffMime(new Uint8Array(await file.slice(0,16).arrayBuffer()));
    if(!mime||(mime===DOCX_MIME&&!quoteDocxEnabled))
     return json({error:`${safeName(file.name)}: solo ${supportedFormats}.`},422,cors);
