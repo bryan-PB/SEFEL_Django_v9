@@ -7,6 +7,20 @@
 
 Permitir que el propietario pruebe el sitio cuando se publique la versión corregida, evitando mostrar funciones que todavía no son compatibles con el Supabase actualmente publicado. **Este documento no confirma que el PR se haya desplegado ni autoriza automáticamente su fusión.**
 
+## Vista previa segura en Netlify (PR #25)
+
+Netlify publica automáticamente una vista previa de cada actualización de este Pull Request, sin sustituir la página principal. **No es un entorno Supabase de staging**: es una copia de la interfaz web.
+
+Para evitar que esas vistas preliminares envíen cotizaciones o alteren cuentas reales, el script `scripts/build_public.sh` comprueba el contexto del despliegue:
+
+- `CONTEXT=deploy-preview` y `CONTEXT=branch-deploy`: genera `_public_dist/config.js` con `mode:'demo'`, sin URL ni clave pública de Supabase. Las validaciones y pantallas se prueban con datos ficticios en el navegador; los botones de demostración no escriben en producción.
+- `CONTEXT=production` o ejecución local sin contexto: conserva la configuración normal `mode:'live'` del proyecto, para no romper la futura publicación principal.
+- La comprobación `tests/deploy-preview-isolation.test.mjs` ejecuta un segundo build con `CONTEXT=deploy-preview` y verifica que la configuración distribuida no incluye referencias a Supabase productivo. GitHub Actions también comprueba el build normal.
+
+**Precaución:** las URLs antiguas de Deploy Preview generadas *antes* de esta corrección podrían seguir publicadas y conservar la conexión al proyecto real. Utilizar solamente el nuevo despliegue de vista previa, cuya fecha sea posterior a la protección, para probar pantallas sin crear información real.
+
+En esta vista previa aislada no es posible ensayar con resultados reales el registro de clientes, las invitaciones ni el envío de cotizaciones. Eso se hará al publicar y habilitar las funciones correspondientes.
+
 ## Funciones que deben permanecer desactivadas en el primer despliegue
 
 La interfaz ofrece JPG, PNG y PDF. Word estará disponible después de aplicar las tres actualizaciones requeridas (restricción SQL, función de creación y bucket privado).
