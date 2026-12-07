@@ -38,11 +38,42 @@ BEGIN
   '912345678',null,null,true,'estructuras','Concepción',
   'Necesito fabricar un portón metálico de grandes dimensiones.',false,null,null,
   jsonb_build_array(jsonb_build_object(
-    'nombre_original','plano.docx','ruta_storage','solicitudes/33333333/plano.docx',
+    'nombre_original','plano.docx','ruta_storage','solicitudes/33333333-3333-4333-8333-333333333333/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.docx',
     'tipo_mime',mime,'tamano_bytes',2048
   )),null,'normal');
  IF (SELECT tipo_mime FROM public.archivo_solicitud WHERE solicitud_id=p)<>mime
  THEN RAISE EXCEPTION 'No se pudo registrar Word DOCX'; END IF;
+END $check$;
+
+-- Una cotización nunca puede registrar un archivo bajo el UUID de otra.
+DO $check$
+DECLARE
+ quote_id uuid='9abc0000-0000-4000-8000-000000000001';
+ other_id uuid='9abc0000-0000-4000-8000-000000000002';
+ invalid_path text;
+ denied boolean=false;
+BEGIN
+ invalid_path='solicitudes/'||other_id::text||
+  '/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.pdf';
+ BEGIN
+  PERFORM public.create_request_v5(
+   quote_id,'María Torres','maria@ejemplo.test','912345678',
+   null,null,true,'estructuras','Concepción',
+   'Necesitamos fabricar piezas metálicas para una instalación.',false,
+   null,null,jsonb_build_array(jsonb_build_object(
+    'nombre_original','informe.pdf',
+    'ruta_storage',invalid_path,
+    'tipo_mime','application/pdf',
+    'tamano_bytes',1024
+   )),null,'normal'
+  );
+ EXCEPTION WHEN OTHERS THEN denied=true;
+ END;
+ IF NOT denied THEN
+  RAISE EXCEPTION 'SQL permitió adjunto asociado al UUID de otra solicitud';
+ END IF;
+ IF EXISTS(SELECT 1 FROM public.solicitud WHERE id=quote_id)
+ THEN RAISE EXCEPTION 'Quedó solicitud parcial tras rechazar adjunto'; END IF;
 END $check$;
 
 DO $check$
