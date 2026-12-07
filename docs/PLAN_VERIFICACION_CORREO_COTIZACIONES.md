@@ -56,6 +56,16 @@ Las pruebas unitarias de helpers y contratos se ejecutan en GitHub CI. No sustit
 La tabla se diseñó con límite de solicitudes, revocación de permisos y consumo atómico, pero el SQL necesita revisión e instalación antes de utilizarlo.
 No incluye verificación telefónica por SMS, identificación civil, comprobación legal del RUT ni detección infalible de nombres falsos.
 
+## Cambio importante: OTP y registro atómicos
+
+La primera implementación consumía el código del correo **antes** de guardar en PostgreSQL. Si un archivo no se almacenaba o fallaba la inserción SQL, el cliente podía perder el código sin recibir un folio.
+
+Se incorporó **sefel_quote_request_verified_once** en `docs/sql/recuperacion_cotizacion_staging.sql`. Esta función realiza la validación y consumo del código, contabiliza la cuota y registra la solicitud con su comprobante **dentro de una misma transacción PostgreSQL**. Si falla la inserción, se revierten también el consumo del OTP y la cuota. El mismo comprobante permite recuperar el folio sin consumir otro código si el guardado ya había terminado correctamente.
+
+No puede activarse `ENABLE_QUOTE_EMAIL_OTP=true` si `ENABLE_QUOTE_RECEIPTS` no está activo: el servidor devuelve un error de configuración para evitar operar sin la transacción completa. Ambos sistemas continúan desactivados en producción.
+
+Se agregaron pruebas SQL de fallo de guardado y reintento con el mismo código. Estas pruebas son con datos sintéticos en PostgreSQL aislado, no sustituyen las pruebas reales con Gmail, Turnstile y Storage.
+
 ## Bloqueo detectado en Word DOCX
 
 En la inspección de solo lectura de producción, la restricción archivo_solicitud.tipo_adjunto, la función SQL create_request_v4 y el bucket privado adjuntos aceptaban exclusivamente JPEG, PNG y PDF. No basta con agregar DOCX al navegador.
