@@ -26,7 +26,7 @@
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
- let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
+ let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0,staffAccessEpoch=0,staffRecheckInFlight=false,lastStaffRecheck=0; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
  function currentServices(){return demo?data.services:liveServices;}
@@ -547,7 +547,41 @@
   button.title=logged?greeting+' · Ir a mi panel':'Acceso del personal';
   button.classList.toggle('signed-in',logged);
  }
+ // Evita que una sesión revocada siga mostrando información privada en memoria.
+ function clearStaffPrivateState(){
+  staffAccessEpoch++;
+  registeredClientsLoadId++;
+  requests=[];projects=[];clients=[];emails=[];staffRecords=[];selectedRequest=null;
+  registeredClientsPage=0;registeredClientsSearch='';
+  for(const id of [
+   'requests-body','stats','project-list','email-body','staff-list',
+   'registered-clients-body','request-detail','registered-clients-feedback',
+   'staff-feedback'
+  ]){
+   const el=$(id);
+   if(el)el.textContent='';
+  }
+  $('request-detail').hidden=true;
+ }
+ // Solo revalidar al volver a la intranet, no con cada pulsación de tecla.
+ async function recheckStaffOnResume(){
+  if(demo||!sb||currentView!=='admin'||staffRecheckInFlight)return;
+  if(Date.now()-lastStaffRecheck<15000)return;
+  staffRecheckInFlight=true;lastStaffRecheck=Date.now();
+  try{
+   await displayAuth();
+  }catch(error){
+   clearStaffPrivateState();
+   logged=false;staffRole='consulta';staffName='';staffEmail='';
+   updateHeaderAccount();
+   $('admin-block').hidden=true;$('client-block').hidden=true;
+   $('login-block').hidden=false;
+   message('No se pudo verificar tu autorización. Por seguridad se ocultó la información privada. Comprueba la conexión y vuelve a ingresar.','error');
+  }finally{staffRecheckInFlight=false;}
+ }
  async function displayAuth(){
+  const previousAuthorizedStaff=logged&&staffRole!=='cliente';
+  const previousStaffRole=staffRole,previousStaffEmail=staffEmail;
   if(demo){
    $('demo-login').hidden=false;$('demo-roles').hidden=false;
    logged=logged===true;staffName=logged?(staffRole==='operador'?'Operador':'Administrador'):'';
@@ -568,6 +602,10 @@
      staffName=customer?String(customer.nombre||'').replace(/\s+/g,' ').trim():'';
     }
    }else{logged=false;staffRole='consulta';staffName='';staffEmail='';}
+  }
+  if(previousAuthorizedStaff&&(!logged||staffRole==='cliente'||
+      previousStaffRole!==staffRole||previousStaffEmail!==staffEmail)){
+   clearStaffPrivateState();
   }
   updateHeaderAccount();
   $('account-page-intro').hidden=logged;
@@ -618,6 +656,7 @@
  }
  async function signOut(){
   if(!demo&&sb)await sb.auth.signOut();
+  clearStaffPrivateState();
   logged=false;passwordFlow=null;signupOpen=false;staffName='';staffEmail='';selectedRequest=null;
   registeredClientsLoadId++;registeredClientsPage=0;registeredClientsSearch='';
   $('account-page-intro').hidden=false;
@@ -651,7 +690,8 @@
   };
  }
  async function refreshDashboard(){
-  if(!logged)return;
+  if(!logged||staffRole==='cliente')return;
+  const currentEpoch=staffAccessEpoch;
   if(demo){requests=[...data.requests];projects=[...data.projects];clients=[...data.clients];emails=[...data.emails];}
   else{
    const canReadAdminData=staffRole==='administrador';
@@ -662,6 +702,7 @@
     canReadAdminData?sb.from('notificacion').select('*').order('creada_en',{ascending:false}).limit(300):Promise.resolve({data:[],error:null})
    ]);
    for(const response of [r,p,c,n])if(response.error)throw response.error;
+   if(currentEpoch!==staffAccessEpoch||!logged||staffRole==='cliente')return;
    requests=(r.data||[]).map(withRequestContactSnapshot);projects=p.data||[];clients=c.data||[];emails=n.data||[];
   }
   renderStats();renderRequests();renderProjects();renderEmails();renderClientChoices();renderAssetProjectChoices();
@@ -685,6 +726,8 @@
   all('[data-request]').forEach(b=>b.addEventListener('click',()=>viewRequest(b.dataset.request).catch(e=>message(formatError(e)))));
  }
  async function viewRequest(id){
+  if(!logged||staffRole==='cliente')return;
+  const currentEpoch=staffAccessEpoch;
   const r=requests.find(x=>x.id===id);if(!r)return;selectedRequest=id;
   const canWrite=['administrador','operador'].includes(staffRole),canDates=staffRole==='administrador';const canDeleteRequest=canDates;let attachments=[],history=[];
   if(demo){attachments=r.archivos||[];history=r.historial||[];}
@@ -699,6 +742,7 @@
     return {...x,url:error?null:link?.signedUrl};
    }));history=h.data||[];
   }
+  if(currentEpoch!==staffAccessEpoch||!logged||staffRole==='cliente')return;
   const html=`<div class="admin-toolbar"><div><h3>Detalle ${folio(r.folio)}</h3><p class="muted">Registrada el ${fdate(r.creado_en)}.</p></div><button class="btn btn-secondary small" type="button" id="detail-close">Cerrar detalle</button></div>
    <div class="request-details-grid"><p><strong>Cliente</strong>${escapeHtml(r.cliente?.nombre||'—')}</p><p><strong>Correo</strong>${escapeHtml(r.cliente?.correo||'—')}</p><p><strong>Teléfono</strong>${escapeHtml(r.cliente?.telefono||'—')}</p><p><strong>Empresa</strong>${escapeHtml(r.cliente?.empresa?.razon_social||'Particular')} ${escapeHtml(r.cliente?.empresa?.rut_empresa||'')}</p><p><strong>Servicio</strong>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||'—')}</p><p><strong>Comuna</strong>${escapeHtml(r.comuna)}</p><p><strong>Prioridad</strong>${escapeHtml(priorityLabels[r.prioridad]||(r.urgente?'Urgente':'Normal'))}</p><p><strong>Estado actual</strong>${stateLabels[r.estado]}</p><p><strong>Orden de compra</strong>${escapeHtml(r.orden_compra||'—')}</p><p><strong>Centro de costo</strong>${escapeHtml(r.centro_costo||'—')}</p></div>
    <div class="detail-section"><h4>Descripción</h4><p>${escapeHtml(r.descripcion)}</p></div>
@@ -1228,6 +1272,10 @@
   );
  }
  function attachEvents(){
+  window.addEventListener('focus',()=>{recheckStaffOnResume().catch(error=>console.warn('Autorización',error));});
+  document.addEventListener('visibilitychange',()=>{
+   if(!document.hidden)recheckStaffOnResume().catch(error=>console.warn('Autorización',error));
+  });
   all('[data-view]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
   all('[data-service]').forEach(b=>b.addEventListener('click',()=>{$('req-service').value=b.dataset.service;showView('cotizar');}));
   $('mobile-menu').addEventListener('click',()=>{const o=$('navigation').classList.toggle('open');$('mobile-menu').setAttribute('aria-expanded',String(o));});
