@@ -85,3 +85,24 @@ test('SQL de pruebas cubre acceso de cliente, consulta, operador activo e inacti
  assert.match(contract,/Cliente ve solicitudes o documentos privados/);
  assert.match(contract,/Operador reactivado no recupera rol/);
 });
+
+
+test('adjuntos privados se descargan con sesión vigente, no con URL reutilizable',()=>{
+ const start=app.indexOf(' async function viewRequest(id){');
+ const end=app.indexOf(' async function saveRequestChanges(id){',start);
+ assert.ok(start>0&&end>start);
+ const view=app.slice(start,end);
+ assert.doesNotMatch(view,/createSignedUrl\(/);
+ assert.match(view,/storage\.from\('adjuntos'\)\.download\(file\.ruta_storage\)/);
+ assert.match(view,/data-download-attachment/);
+ assert.match(view,/currentEpoch!==staffAccessEpoch/);
+ assert.match(view,/if\(!blob\|\|!logged\|\|staffRole==='cliente'\|\|currentEpoch!==staffAccessEpoch\)return/);
+ assert.match(view,/URL\.revokeObjectURL\(objectUrl\)/);
+ assert.doesNotMatch(view,/Abrir \(5 min\)/);
+});
+
+test('la función de personal impide operaciones de administrador desactivado',()=>{
+ const edge=read('supabase/functions/staff-management/index.ts');
+ assert.match(edge,/sup\.auth\.getUser\(token\)/);
+ assert.match(edge,/profile\?\.rol!=='administrador'\|\|!profile\?\.activo/);
+});
