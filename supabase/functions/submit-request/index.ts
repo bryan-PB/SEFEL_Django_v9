@@ -62,6 +62,10 @@ Deno.serve(async(req)=>{
   const errs=validateRequest(data,{serviceIds:(availableServices||[]).map(x=>x.id),validCommunes:COMUNAS});
   if(!['normal','urgente','flexible'].includes(data.prioridad))errs.prioridad='Selecciona una prioridad válida.';
   if(Object.keys(errs).length) return json({error:'Revisa los campos',fields:errs},422,cors);
+  // El formato Word requiere tres capas preparadas: función Edge, SQL y Storage.
+  // Desactivado por defecto para que un despliegue gradual no rompa cotizaciones.
+  const quoteDocxEnabled=Deno.env.get('ENABLE_QUOTE_DOCX')==='true';
+  const supportedFormats=quoteDocxEnabled?'JPG, PNG, PDF o Word (.docx)':'JPG, PNG o PDF';
   const files=form.getAll('archivos');
   if(files.length>3) return json({error:'Se permiten máximo 3 adjuntos por solicitud.'},422,cors);
   let total=0;
@@ -72,7 +76,8 @@ Deno.serve(async(req)=>{
    if(file.size===0||file.size>MAX_FILE) return json({error:`${safeName(file.name)}: máximo 10 MB por archivo.`},422,cors);
    if(total>MAX_TOTAL) return json({error:'Máximo 18 MB sumando todos los archivos.'},422,cors);
    const mime=sniffMime(new Uint8Array(await file.slice(0,16).arrayBuffer()));
-   if(!mime) return json({error:`${safeName(file.name)}: solo JPG, PNG, PDF o DOCX reales.`},422,cors);
+   if(!mime||(mime===DOCX_MIME&&!quoteDocxEnabled))
+    return json({error:`${safeName(file.name)}: solo ${supportedFormats}.`},422,cors);
    const extOK=(mime==='image/jpeg'&&/\.jpe?g$/i.test(file.name))||(mime==='image/png'&&/\.png$/i.test(file.name))||(mime==='application/pdf'&&/\.pdf$/i.test(file.name))||(mime===DOCX_MIME&&/\.docx$/i.test(file.name));
    const tail=new Uint8Array(await file.slice(Math.max(0,file.size-1024)).arrayBuffer());
    if(!extOK||!plausibleFileStructure(mime,new Uint8Array(await file.slice(0,32).arrayBuffer()),tail,file.size)||(mime===DOCX_MIME&&!plausibleDocx(new Uint8Array(await file.arrayBuffer())))) return json({error:`${safeName(file.name)}: archivo inválido o incompleto.`},422,cors);
