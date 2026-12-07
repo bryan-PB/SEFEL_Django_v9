@@ -51,25 +51,36 @@ exception when unique_violation then return false;
 end;
 $fn$;
 
+-- Solo una verificación acertada consume la cuota de envío de cotizaciones.
+-- El bloqueo por fila evita dos confirmaciones de un mismo desafío en paralelo.
 create or replace function public.sefel_quote_email_consume(
- p_id uuid,p_email_hash text,p_code_hash text
-) returns boolean
+ p_id uuid,p_email_hash text,p_code_hash text,p_rate_hash text
+) returns text
 language plpgsql volatile security definer set search_path=''
 as $fn$
 declare row_data sefel_private.quote_email_challenge%rowtype;
 begin
+  if p_id is null or p_email_hash !~ '^[a-f0-9]{64}$'
+     or p_code_hash !~ '^[a-f0-9]{64}$'
+     or p_rate_hash !~ '^[a-f0-9]{64}$' then return 'invalid'; end if;
   select * into row_data from sefel_private.quote_email_challenge
     where id=p_id and email_hash=p_email_hash for update;
   if not found or row_data.consumed_at is not null
-     or row_data.expires_at<=now() or row_data.attempts>=5 then return false; end if;
+     or row_data.expires_at<=now() or row_data.attempts>=5
+     then return 'invalid'; end if;
   if row_data.code_hash<>p_code_hash then
     update sefel_private.quote_email_challenge
       set attempts=attempts+1 where id=p_id;
-    return false;
+    return 'invalid';
+  end if;
+  -- Este control SOLO se ejecuta con el código correcto.
+  -- Por tanto, cinco errores al ingresar el código no cuentan como cinco solicitudes.
+  if not public.check_and_record_submission(p_rate_hash) then
+    return 'rate_limited';
   end if;
   update sefel_private.quote_email_challenge
     set consumed_at=now(), attempts=attempts+1 where id=p_id;
-  return true;
+  return 'verified';
 end;
 $fn$;
 
@@ -83,10 +94,10 @@ end;
 $fn$;
 
 revoke all on function public.sefel_quote_email_start(uuid,text,text,text) from public, anon, authenticated;
-revoke all on function public.sefel_quote_email_consume(uuid,text,text) from public, anon, authenticated;
+revoke all on function public.sefel_quote_email_consume(uuid,text,text,text) from public, anon, authenticated;
 revoke all on function public.sefel_quote_email_cancel(uuid) from public, anon, authenticated;
 grant execute on function public.sefel_quote_email_start(uuid,text,text,text) to service_role;
-grant execute on function public.sefel_quote_email_consume(uuid,text,text) to service_role;
+grant execute on function public.sefel_quote_email_consume(uuid,text,text,text) to service_role;
 grant execute on function public.sefel_quote_email_cancel(uuid) to service_role;
 
 commit;
@@ -94,7 +105,7 @@ commit;
 -- Pruebas obligatorias en staging:
 -- 1. anon/authenticated carecen de EXECUTE; service_role sí.
 -- 2. Máximo tres envíos por IP y por correo durante 15 minutos, incluso en concurrencia.
--- 3. Código incorrecto suma intentos y bloquea tras cinco; caduca en diez minutos.
--- 4. Un código válido se consume exactamente una vez; no crea auth.users.
+-- 3. Código incorrecto suma intentos pero NO consume cuota de solicitudes. Bloquea tras cinco y caduca en diez minutos.
+-- 4. Un código válido cuenta como envío autorizado UNA vez y se consume exactamente una vez; no crea auth.users.
 -- 5. Tabla del esquema sefel_private no está expuesta en Data API ni tiene RLS permisivo.
 -- 6. Retención: programar limpieza periódica de filas >24 h antes de habilitar en producción.
