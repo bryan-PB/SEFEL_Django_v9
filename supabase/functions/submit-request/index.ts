@@ -100,6 +100,10 @@ Deno.serve(async(req)=>{
    return json({error:'La verificación anti-bots no es válida para este sitio. Vuelve a intentarlo.'},403,cors);
   const ipHash=await keyedHash(Deno.env.get('ACCESS_HASH_SECRET')!,`solicitud:${req.headers.get('cf-connecting-ip')||req.headers.get('x-real-ip')||req.headers.get('x-forwarded-for')?.split(',')[0]||'unknown'}`);
   const emailOtpEnabled=Deno.env.get('ENABLE_QUOTE_EMAIL_OTP')==='true';
+  // Verificación OTP y escritura deben usar el recibo transaccional privado.
+  if(emailOtpEnabled&&!receiptsEnabled)
+   return json({error:'Verificación de correo sin recuperación transaccional configurada.'},503,cors);
+  let otpContext:null|{challengeId:string;emailHash:string;codeHash:string}=null;
   // En modo tradicional mantenemos la cuota actual. Con OTP, la RPC de
   // verificación la contabiliza únicamente al introducir el código correcto.
   if(!emailOtpEnabled){
@@ -121,17 +125,9 @@ Deno.serve(async(req)=>{
    const [emailHash,codeHash]=await Promise.all([
     hashEmail(secret,data.correo),hashCode(secret,challengeId,code)
    ]);
-   const {data:verificationStatus,error:verificationError}=await admin.rpc('sefel_quote_email_consume',{
-    p_id:challengeId,p_email_hash:emailHash,p_code_hash:codeHash,p_rate_hash:ipHash
-   });
-   if(verificationError)return json({error:'No pudimos comprobar el código. Intenta más tarde.'},503,cors);
-   if(verificationStatus==='rate_limited')
-    return json({error:'Límite de solicitudes alcanzado. Intenta dentro de una hora.'},429,cors);
-   if(verificationStatus!=='verified')
-    return json({error:'Código incorrecto, vencido o ya utilizado.',
-      fields:{email_otp_code:'Comprueba el código. Puedes solicitar uno nuevo.'}},422,cors);
-   // Desde este punto el código ya está consumido. Si Storage o Postgres fallan,
-   // debe solicitarse un código nuevo: no se emite folio ante fallos.
+   // Comprobación y consumo definitivos se ejecutan en la MISMA
+   // transacción PostgreSQL que guarda la cotización (no aquí).
+   otpContext={challengeId,emailHash,codeHash};
   }
 
   // La PK de solicitud evita crear dos folios para el mismo UUID.
@@ -155,7 +151,13 @@ Deno.serve(async(req)=>{
    archivos:attached,admin_email:Deno.env.get('ADMIN_EMAIL')||null,
    prioridad:data.prioridad
   };
-  const {data:record,error:saveError}=receiptsEnabled
+  const {data:record,error:saveError}=otpContext
+   ? await admin.rpc('sefel_quote_request_verified_once',{
+      p_id:id,p_proof_hash:proofHash,p_payload:requestPayload,
+      p_challenge_id:otpContext.challengeId,p_email_hash:otpContext.emailHash,
+      p_code_hash:otpContext.codeHash,p_rate_hash:ipHash
+     })
+   : receiptsEnabled
    ? await admin.rpc('sefel_quote_request_once',{
       p_id:id,p_proof_hash:proofHash,p_payload:requestPayload
      })
@@ -170,6 +172,24 @@ Deno.serve(async(req)=>{
       p_prioridad:requestPayload.prioridad
      });
   if(saveError) throw saveError;
+  if(record?.verification_status==='rate_limited'){
+   if(storagePaths.length){
+    const {error:cleanup}=await admin.storage.from('adjuntos').remove(storagePaths);
+    if(cleanup)console.error('No se pudieron limpiar adjuntos de verificación rechazada');
+    storagePaths.length=0;
+   }
+   return json({error:'Límite de solicitudes alcanzado. Intenta dentro de una hora.'},429,cors);
+  }
+  if(record?.verification_status==='invalid'){
+   if(storagePaths.length){
+    const {error:cleanup}=await admin.storage.from('adjuntos').remove(storagePaths);
+    if(cleanup)console.error('No se pudieron limpiar adjuntos de código inválido');
+    storagePaths.length=0;
+   }
+   return json({error:'Código incorrecto, vencido o ya utilizado.',
+    fields:{email_otp_code:'Comprueba el código. Puedes solicitar uno nuevo.'}},422,cors);
+  }
+  if(!record?.folio||record?.id!==id) throw Error('Respuesta de cotización inválida');
   // Si otra petición ganó la carrera, eliminar adjuntos de esta petición,
   // conservar la solicitud ya registrada y no programar otro correo.
   if(record?.replayed===true){
