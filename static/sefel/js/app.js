@@ -26,7 +26,7 @@
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
- let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
+ let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0,staffAccessEpoch=0,staffRecheckInFlight=false,lastStaffRecheck=0,lastConfirmationResendAt=0,authViewCheckId=0,quoteSubmissionInFlight=false; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
  function currentServices(){return demo?data.services:liveServices;}
@@ -143,9 +143,32 @@
   }
   if(!admin&&currentTab!=='solicitudes')showAdminTab('solicitudes');
  }
+ let toastTimer=null;
+ function showToast(text,type='error'){
+  let box=$('sefel-toast');
+  if(!box){
+   box=document.createElement('div');box.id='sefel-toast';box.className='sefel-toast';
+   box.setAttribute('role','status');box.setAttribute('aria-live','polite');
+   const content=document.createElement('span');content.className='sefel-toast-content';
+   const close=document.createElement('button');close.type='button';close.className='sefel-toast-close';
+   close.textContent='×';close.setAttribute('aria-label','Cerrar notificación');
+   close.addEventListener('click',()=>{box.hidden=true;clearTimeout(toastTimer);});
+   box.append(content,close);document.body.appendChild(box);
+  }
+  box.querySelector('.sefel-toast-content').textContent=text;
+  box.className='sefel-toast '+type;
+  box.hidden=false;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{box.hidden=true;},6500);
+ }
  function message(text,type='error',id='global-alert'){
-  const x=$(id);x.textContent=text;x.hidden=false;x.className=`alert ${type}`;
-  if(id==='global-alert')x.scrollIntoView({behavior:'smooth',block:'center'});
+  const x=$(id);
+  if(id==='global-alert'||id==='form-result'){
+   if(x){x.hidden=true;x.textContent='';}
+   showToast(text,type);
+   return;
+  }
+  if(x){x.textContent=text;x.hidden=false;x.className='alert '+type;}
  }
  function clearMessage(id='global-alert'){$(id).hidden=true;$(id).textContent='';}
  const dateNow=()=>new Date().toISOString();
@@ -181,7 +204,7 @@
  }
  function validateClient(v,files){
   const e={};
-  e.nombre=V.name(v.nombre);
+  e.nombre=V.clientName(v.nombre);
   e.correo=V.email(v.correo);
   e.correo_confirmacion=V.confirmEmail(v.correo,v.correo_confirmacion);
   if(!v.correo_confirmacion)e.correo_confirmacion='Repite tu correo para evitar errores.';
@@ -195,10 +218,20 @@
   if(v.corporativo&&!rutOk(v.rut_empresa))e.rut_empresa='RUT inválido: revisa el dígito verificador.';
   if(v.corporativo)e.razon_social=V.company(v.razon_social);
   if(!v.acepta_datos)e.acepta_datos='Debes aceptar el tratamiento de datos.';
-  const validTypes=['image/jpeg','image/png','application/pdf'];
+  const allowDocx=cfg.allowQuoteDocx===true;
+  const docxMime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const validTypes=['image/jpeg','image/png','application/pdf',...(allowDocx?[docxMime]:[])];
+  const validExtension=allowDocx?/\.(png|jpe?g|pdf|docx)$/i:/\.(png|jpe?g|pdf)$/i;
+  const supportedMessage=allowDocx?'Solo JPG, PNG, PDF o Word (.docx).':'Solo JPG, PNG o PDF.';
   if(files.length>3)e.archivos='Se permiten hasta 3 archivos.';
   if(files.reduce((total,f)=>total+f.size,0)>18*1048576)e.archivos='Máximo 18 MB de archivos en total.';
-  for(const file of files){if(file.size===0||file.size>10*1048576)e.archivos='Cada archivo debe tener un máximo de 10 MB.';if(!validTypes.includes(file.type)||!/\.(png|jpe?g|pdf)$/i.test(file.name))e.archivos='Solo JPG, PNG y PDF.';}
+  for(const file of files){
+   if(file.size===0||file.size>10*1048576)e.archivos='Cada archivo debe tener un máximo de 10 MB.';
+   if(!validTypes.includes(file.type) && !(allowDocx&&/\.docx$/i.test(file.name)
+      && ['','application/zip','application/octet-stream'].includes(file.type)))
+    e.archivos=supportedMessage;
+   if(!validExtension.test(file.name))e.archivos=supportedMessage;
+  }
   return Object.fromEntries(Object.entries(e).filter(([,m])=>!!m));
  }
  async function initCommunes(){
@@ -244,7 +277,7 @@
  };}
  function formErrors(e){
   all('[data-error]').forEach(x=>{x.textContent=e[x.dataset.error]||'';});
-  for(const id of ['nombre','correo','correo_confirmacion','telefono','servicio','region','comuna','prioridad','descripcion','rut_empresa','razon_social']){
+  for(const id of ['nombre','correo','correo_confirmacion','telefono','servicio','region','comuna','prioridad','descripcion','rut_empresa','razon_social','email_otp_code']){
    const field=$('request-form').elements[id];if(field)field.setAttribute('aria-invalid',String(!!e[id]));
   }
   const first=Object.keys(e)[0];
@@ -253,7 +286,7 @@
  }
  async function invokeFunction(name,body){
   const {data:result,error}=await sb.functions.invoke(name,{body});
-  if(error){let desc=null;try{desc=await error.context?.json();}catch{}throw new Error(desc?.error||error.message);}
+  if(error){let desc=null;try{desc=await error.context?.json();}catch{}const failure=new Error(desc?.error||error.message);failure.fields=desc?.fields||null;failure.reviewRequired=desc?.requiere_revision===true;throw failure;}
   if(result?.error)throw new Error(result.error);
   return result;
  }
@@ -272,8 +305,17 @@
    persist();return {ok:true,folio:number,id,correo_pendiente:false};
   }
   const body=new FormData();
+  // Mismo UUID en los reintentos de esta cotización; PostgreSQL tiene clave primaria id.
+  body.set('submission_id',quoteRequestId);
+  body.set('submission_proof',quoteRequestProof);
   for(const [key,value] of Object.entries(v))if(key!=='correo_confirmacion')body.set(key,String(value));
   body.set('turnstile_token',turnstileToken);
+  if(cfg.quoteEmailVerification===true){
+   if(!quoteEmailChallenge||quoteEmailChallenge.email!==v.correo)
+    throw new Error('Primero verifica tu dirección de correo.');
+   body.set('email_challenge_id',quoteEmailChallenge.id);
+   body.set('email_otp_code',$('req-email-otp').value.trim());
+  }
   for(const file of files)body.append('archivos',file,file.name);
   return invokeFunction('submit-request',body);
  }
@@ -293,23 +335,79 @@
   $('file-list').innerHTML=files.map(f=>`<li>${escapeHtml(f.name)} — ${(f.size/1048576).toFixed(2)} MB</li>`).join('');
  }
  async function handleSubmit(event){
-  event.preventDefault();clearMessage('form-result');
+  event.preventDefault();
+  // Evitar dos envíos simultáneos, incluso si una pulsación llega antes
+  // de que el navegador aplique el estado disabled al botón.
+  if(quoteSubmissionInFlight)return;
+  clearMessage('form-result');
   const values=getFormValues(),files=[...$('req-files').files],errors=validateClient(values,files);
+  const needsEmailOtp=!demo&&cfg.quoteEmailVerification===true;
+  if(needsEmailOtp&&quoteEmailChallenge?.email===values.correo&&
+     (!Number.isFinite(quoteEmailChallenge.expiresAt)||Date.now()>=quoteEmailChallenge.expiresAt)){
+   quoteEmailChallenge=null;
+   $('request-email-verification').hidden=true;
+   $('req-email-otp').value='';
+   message('El código venció. Completa otra vez la verificación anti-bots y solicita uno nuevo. Tus datos se conservaron.','error','form-result');
+   return;
+  }
+  if(needsEmailOtp&&quoteEmailChallenge?.email===values.correo &&
+     !/^\d{6}$/.test($('req-email-otp').value.trim())){
+    errors.email_otp_code='Introduce los seis dígitos recibidos por correo.';
+  }
   formErrors(errors);
-  if(Object.keys(errors).length){message('Revisa los campos marcados. Se conservaron los datos que ingresaste.','error','form-result');return;}
-  if(!demo&&!turnstileToken){message('Completa primero la verificación anti-bots para enviar la solicitud.','error','form-result');return;}
-  const button=$('request-submit');button.disabled=true;button.textContent='Guardando solicitud...';
+  if(Object.keys(errors).length){
+   message('Revisa los campos marcados. Se conservaron los datos que ingresaste.','error','form-result');
+   return;
+  }
+  if(!demo&&!turnstileToken){
+   message('Completa primero la verificación anti-bots para enviar la solicitud.','error','form-result');
+   return;
+  }
+  const button=$('request-submit');
+  quoteSubmissionInFlight=true;
+  button.disabled=true;
+  button.textContent=needsEmailOtp&&!quoteEmailChallenge?'Solicitando código...':'Guardando solicitud...';
   try{
-   for(const file of files){const fileError=await V.verifyFile(file);if(fileError)throw new Error(file.name+': '+fileError);}
+   for(const file of files){
+    const fileError=await V.verifyFile(file,{allowDocx:cfg.allowQuoteDocx===true});
+    if(fileError)throw new Error(file.name+': '+fileError);
+   }
+   // Paso 1: solicitar un código real; todavía no se guarda la cotización.
+   if(needsEmailOtp&&(!quoteEmailChallenge||quoteEmailChallenge.email!==values.correo)){
+    const result=await invokeFunction('quote-email-challenge',{
+     correo:values.correo,turnstile_token:turnstileToken
+    });
+    if(!/^[a-f0-9-]{36}$/i.test(result?.challenge_id||''))
+     throw new Error('No se pudo iniciar la verificación de correo.');
+    const seconds=Number(result.expires_in);
+    quoteEmailChallenge={
+     id:result.challenge_id,email:values.correo,
+     expiresAt:Date.now()+(Number.isFinite(seconds)&&seconds>0?Math.min(seconds,600):600)*1000
+    };
+    $('request-email-verification').hidden=false;
+    $('req-email-otp').value='';
+    message('Solicitamos un código para tu correo. Escríbelo y completa otra vez la verificación anti-bots para registrar la solicitud.','info','form-result');
+    return;
+   }
    const result=await createRequest(values,files);
    showConfirmation(result,values);
-   $('request-form').reset();$('corporate-fields').hidden=true;$('file-list').innerHTML='';
+   quoteEmailChallenge=null;
+   $('request-email-verification').hidden=true;
+   $('request-form').reset();
+   $('corporate-fields').hidden=true;$('file-list').innerHTML='';
    formErrors({});
-  }catch(e){message(`No se pudo enviar la solicitud: ${formatError(e)}. No se ha confirmado su registro.`,'error','form-result');}
-  finally{
-   if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)window.turnstile.reset(turnstileWidgetId);
+  }catch(e){
+   if(e?.fields&&typeof e.fields==='object')formErrors(e.fields);
+   const recoveryHelp=!demo&&cfg.quoteReceiptRecovery===true
+    ? ' Conservamos tus datos; reintenta sin modificarlos para recuperar el folio si ya se registró.'
+    : ' Conservamos tus datos. Si la conexión falló, confirma con SEFEL si existe un folio antes de repetir el envío.';
+   message('No pudimos confirmar el resultado: '+formatError(e)+'.'+recoveryHelp,'error','form-result');
+  }finally{
+   quoteSubmissionInFlight=false;
+   if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)
+    window.turnstile.reset(turnstileWidgetId);
    turnstileToken='';
-   button.textContent='Enviar solicitud';
+   button.textContent=needsEmailOtp&&quoteEmailChallenge?'Confirmar correo y enviar solicitud':'Enviar solicitud';
    refreshTurnstileState();
   }
  }
@@ -427,8 +525,13 @@
    });
    if(error)throw error;
    signupOpen=false;$('client-register-form').reset();clearClientRegisterErrors();
+   $('login-email').value=email;
    $('client-register-block').hidden=true;$('login-block').hidden=false;
-   $('login-registration-feedback').textContent='Si la cuenta requiere confirmación, revisa tu correo y abre el enlace de SEFEL. Después podrás entrar con tu contraseña.';
+   const registeredNotice=result?.session
+    ? 'Tu cuenta de SEFEL está activa. Ya puedes acceder.'
+    : 'Registro recibido. Confirma tu correo antes de iniciar sesión. Si no llega el mensaje, puedes reenviar la confirmación desde esta pantalla.';
+   $('login-registration-feedback').textContent=registeredNotice;
+   showToast(registeredNotice,result?.session?'success':'info');
    if(result?.session)await displayAuth();
   }catch(error){feedback.textContent='No fue posible completar el registro. '+formatError(error);}
   finally{button.disabled=false;}
@@ -450,6 +553,9 @@
   if(['invite','recovery'].includes(linkType))passwordFlow=linkType;
   sb=window.supabase.createClient(cfg.supabaseUrl,cfg.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
   sb.auth.onAuthStateChange((event,session)=>{
+   // Los eventos que cambian la identidad invalidan respuestas de verificaciones
+   // iniciadas con una sesión anterior, incluso antes del siguiente setTimeout.
+   if(['SIGNED_IN','SIGNED_OUT','PASSWORD_RECOVERY'].includes(event))authViewCheckId++;
    if(event==='PASSWORD_RECOVERY')passwordFlow='recovery';
    if(event==='SIGNED_OUT')passwordFlow=null;
    if(!['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT','PASSWORD_RECOVERY'].includes(event))return;
@@ -472,27 +578,88 @@
   button.title=logged?greeting+' · Ir a mi panel':'Acceso del personal';
   button.classList.toggle('signed-in',logged);
  }
+ // Evita que una sesión revocada siga mostrando información privada en memoria.
+ function clearStaffPrivateState(){
+  staffAccessEpoch++;
+  registeredClientsLoadId++;
+  requests=[];projects=[];clients=[];emails=[];staffRecords=[];selectedRequest=null;
+  registeredClientsPage=0;registeredClientsSearch='';
+  for(const id of [
+   'requests-body','stats','project-list','email-body','staff-list',
+   'registered-clients-body','request-detail','registered-clients-feedback',
+   'staff-feedback','assets-list','project-feedback','service-feedback',
+   'service-admin-list','project-client','assets-project','registered-clients-page-label'
+  ]){
+   const el=$(id);
+   if(el)el.textContent='';
+  }
+  // Los select contienen nombres y correos de clientes obtenidos de Supabase;
+  // borrar las opciones, no solo el valor seleccionado.
+  $('project-client').innerHTML='<option value="">Sin cliente asociado</option>';
+  $('assets-project').innerHTML='<option value="">Selecciona un proyecto</option>';
+  for(const id of ['project-form','service-add-form','staff-invite-form']){
+   const form=$(id);
+   if(typeof form?.reset==='function')form.reset();
+  }
+  $('assets-file').value='';
+  $('registered-clients-search').value='';
+  $('request-detail').hidden=true;
+ }
+ // Solo revalidar al volver a la intranet, no con cada pulsación de tecla.
+ async function recheckStaffOnResume(){
+  if(demo||!sb||currentView!=='admin'||staffRecheckInFlight)return;
+  if(Date.now()-lastStaffRecheck<15000)return;
+  staffRecheckInFlight=true;lastStaffRecheck=Date.now();
+  try{
+   await displayAuth();
+  }catch(error){
+   clearStaffPrivateState();
+   logged=false;staffRole='consulta';staffName='';staffEmail='';
+   updateHeaderAccount();
+   $('admin-block').hidden=true;$('client-block').hidden=true;
+   $('operator-password-panel').hidden=true;
+   $('account-page-intro').hidden=false;
+   $('login-block').hidden=false;
+   message('No se pudo verificar tu autorización. Por seguridad se ocultó la información privada. Comprueba la conexión y vuelve a ingresar.','error');
+  }finally{staffRecheckInFlight=false;}
+ }
  async function displayAuth(){
+  const checkId=++authViewCheckId;
+  const previousAuthorizedStaff=logged&&staffRole!=='cliente';
+  const previousStaffRole=staffRole,previousStaffEmail=staffEmail;
   if(demo){
    $('demo-login').hidden=false;$('demo-roles').hidden=false;
    logged=logged===true;staffName=logged?(staffRole==='operador'?'Operador':'Administrador'):'';
   }else if(!sb)return;
   else{
+   // Calcular el resultado sin tocar el estado global hasta completar las consultas.
+   // Si hay cierre o cambio de sesión durante un await, descartar su respuesta.
+   let nextLogged=false,nextRole='consulta',nextName='',nextEmail='';
    const {data:{user},error}=await sb.auth.getUser();
+   if(checkId!==authViewCheckId)return;
    if(!error&&user){
-    const {data:profile,error:staffError}=await sb.from('administrador').select('nombre,rol,activo').eq('id',user.id).maybeSingle();
+    const {data:profile,error:staffError}=await sb.from('administrador')
+     .select('nombre,rol,activo').eq('id',user.id).maybeSingle();
+    if(checkId!==authViewCheckId)return;
     if(staffError)throw staffError;
-    staffEmail=user.email||'';
+    nextEmail=user.email||'';
     if(profile){
      // El personal inactivo no puede registrarse como cliente para evadir restricciones.
-     logged=!!profile.activo;staffRole=profile.rol||'consulta';
-     staffName=logged?String(profile.nombre||'').replace(/\s+/g,' ').trim():'';
+     nextLogged=!!profile.activo;nextRole=profile.rol||'consulta';
+     nextName=nextLogged?String(profile.nombre||'').replace(/\s+/g,' ').trim():'';
     }else{
      const customer=await loadClientProfile(user);
-     logged=!!customer;staffRole=customer?'cliente':'consulta';
-     staffName=customer?String(customer.nombre||'').replace(/\s+/g,' ').trim():'';
+     if(checkId!==authViewCheckId)return;
+     nextLogged=!!customer;nextRole=customer?'cliente':'consulta';
+     nextName=customer?String(customer.nombre||'').replace(/\s+/g,' ').trim():'';
     }
-   }else{logged=false;staffRole='consulta';staffName='';staffEmail='';}
+   }
+   if(checkId!==authViewCheckId)return;
+   logged=nextLogged;staffRole=nextRole;staffName=nextName;staffEmail=nextEmail;
+  }
+  if(previousAuthorizedStaff&&(!logged||staffRole==='cliente'||
+      previousStaffRole!==staffRole||previousStaffEmail!==staffEmail)){
+   clearStaffPrivateState();
   }
   updateHeaderAccount();
   $('account-page-intro').hidden=logged;
@@ -541,13 +708,42 @@
   }catch(e){console.warn('Restablecimiento de contraseña:',formatError(e));feedback.textContent='No se pudo solicitar el enlace. Revisa la configuración de correos de Supabase.';}
   finally{button.disabled=false;}
  }
+ async function resendSignupConfirmation(){
+  // Supabase Auth envía el correo y aplica límites del servidor.
+  // El límite local evita pulsaciones repetidas y no revela cuentas existentes.
+  if(demo||!sb)return;
+  const email=V.t($('login-email').value).toLowerCase();
+  const validation=V.email(email);
+  const feedback=$('login-recovery-feedback');
+  if(validation){feedback.textContent=validation;$('login-email').focus();return;}
+  if(Date.now()-lastConfirmationResendAt<60000){
+   feedback.textContent='Ya solicitaste un envío. Comprueba tu correo y espera un minuto antes de intentarlo otra vez.';
+   return;
+  }
+  const button=$('login-resend-confirmation');
+  button.disabled=true;lastConfirmationResendAt=Date.now();
+  feedback.textContent='Solicitando correo de confirmación…';
+  try{
+   const {error}=await sb.auth.resend({
+    type:'signup',email,options:{emailRedirectTo:location.origin+location.pathname}
+   });
+   if(error)throw error;
+   feedback.textContent='Si existe una cuenta pendiente de confirmación para ese correo, recibirás un enlace. Revisa también Spam.';
+  }catch(_error){
+   feedback.textContent='No fue posible tramitar el envío. Revisa tu conexión o inténtalo más tarde.';
+  }finally{button.disabled=false;}
+ }
  async function signOut(){
+  authViewCheckId++;
+  // Ocultar inmediatamente cualquier contenido privado, aun si Auth tarda
+  // en responder al cierre de sesión.
+  clearStaffPrivateState();
   if(!demo&&sb)await sb.auth.signOut();
   logged=false;passwordFlow=null;signupOpen=false;staffName='';staffEmail='';selectedRequest=null;
   registeredClientsLoadId++;registeredClientsPage=0;registeredClientsSearch='';
   $('account-page-intro').hidden=false;
   $('registered-clients-search').value='';
-  $('registered-clients-body').innerHTML='<tr><td colspan="3">Inicia sesión como administrador para consultar clientes registrados.</td></tr>';
+  $('registered-clients-body').innerHTML='<tr><td colspan="4">Inicia sesión como administrador para consultar clientes registrados.</td></tr>';
   updateHeaderAccount();
   $('operator-password-panel').hidden=true;
   $('operator-password-form').reset();
@@ -555,8 +751,29 @@
   $('request-detail').hidden=true;
   $('admin-block').hidden=true;$('client-block').hidden=true;$('client-register-block').hidden=true;$('login-block').hidden=false;$('login-pass').value='';
  }
+ // Los datos originales de cada solicitud prevalecen sobre el contacto compartido.
+ // Solicitudes previas a la migración siguen usando su relación cliente.
+ function withRequestContactSnapshot(request){
+  const client=request.cliente;
+  if(!client||!request.contacto_nombre)return request;
+  const company=request.empresa_rut_enviada
+   ? { ...(client.empresa||{}),
+       rut_empresa:request.empresa_rut_enviada,
+       razon_social:request.empresa_razon_social_enviada||client.empresa?.razon_social||'' }
+   : null;
+  return {
+   ...request,
+   cliente:{...client,
+    nombre:request.contacto_nombre||client.nombre,
+    correo:request.contacto_correo||client.correo,
+    telefono:request.contacto_telefono||client.telefono,
+    empresa:company
+   }
+  };
+ }
  async function refreshDashboard(){
-  if(!logged)return;
+  if(!logged||staffRole==='cliente')return;
+  const currentEpoch=staffAccessEpoch;
   if(demo){requests=[...data.requests];projects=[...data.projects];clients=[...data.clients];emails=[...data.emails];}
   else{
    const canReadAdminData=staffRole==='administrador';
@@ -567,7 +784,8 @@
     canReadAdminData?sb.from('notificacion').select('*').order('creada_en',{ascending:false}).limit(300):Promise.resolve({data:[],error:null})
    ]);
    for(const response of [r,p,c,n])if(response.error)throw response.error;
-   requests=r.data||[];projects=p.data||[];clients=c.data||[];emails=n.data||[];
+   if(currentEpoch!==staffAccessEpoch||!logged||staffRole==='cliente')return;
+   requests=(r.data||[]).map(withRequestContactSnapshot);projects=p.data||[];clients=c.data||[];emails=n.data||[];
   }
   renderStats();renderRequests();renderProjects();renderEmails();renderClientChoices();renderAssetProjectChoices();
   if(!demo)await fetchLiveServices();renderServiceManager();
@@ -590,6 +808,8 @@
   all('[data-request]').forEach(b=>b.addEventListener('click',()=>viewRequest(b.dataset.request).catch(e=>message(formatError(e)))));
  }
  async function viewRequest(id){
+  if(!logged||staffRole==='cliente')return;
+  const currentEpoch=staffAccessEpoch;
   const r=requests.find(x=>x.id===id);if(!r)return;selectedRequest=id;
   const canWrite=['administrador','operador'].includes(staffRole),canDates=staffRole==='administrador';const canDeleteRequest=canDates;let attachments=[],history=[];
   if(demo){attachments=r.archivos||[];history=r.historial||[];}
@@ -599,18 +819,41 @@
     sb.from('historial_estado').select('id,estado_anterior,estado_nuevo,cambiado_en').eq('solicitud_id',id).order('cambiado_en',{ascending:false})
    ]);
    if(a.error||h.error)throw (a.error||h.error);
-   attachments=await Promise.all((a.data||[]).map(async x=>{
-    const {data:link,error}=await sb.storage.from('adjuntos').createSignedUrl(x.ruta_storage,300);
-    return {...x,url:error?null:link?.signedUrl};
-   }));history=h.data||[];
+   // No emitir enlaces firmados persistentes: cada descarga revisa RLS con la sesión actual.
+   attachments=a.data||[];history=h.data||[];
   }
+  if(currentEpoch!==staffAccessEpoch||!logged||staffRole==='cliente')return;
   const html=`<div class="admin-toolbar"><div><h3>Detalle ${folio(r.folio)}</h3><p class="muted">Registrada el ${fdate(r.creado_en)}.</p></div><button class="btn btn-secondary small" type="button" id="detail-close">Cerrar detalle</button></div>
    <div class="request-details-grid"><p><strong>Cliente</strong>${escapeHtml(r.cliente?.nombre||'—')}</p><p><strong>Correo</strong>${escapeHtml(r.cliente?.correo||'—')}</p><p><strong>Teléfono</strong>${escapeHtml(r.cliente?.telefono||'—')}</p><p><strong>Empresa</strong>${escapeHtml(r.cliente?.empresa?.razon_social||'Particular')} ${escapeHtml(r.cliente?.empresa?.rut_empresa||'')}</p><p><strong>Servicio</strong>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||'—')}</p><p><strong>Comuna</strong>${escapeHtml(r.comuna)}</p><p><strong>Prioridad</strong>${escapeHtml(priorityLabels[r.prioridad]||(r.urgente?'Urgente':'Normal'))}</p><p><strong>Estado actual</strong>${stateLabels[r.estado]}</p><p><strong>Orden de compra</strong>${escapeHtml(r.orden_compra||'—')}</p><p><strong>Centro de costo</strong>${escapeHtml(r.centro_costo||'—')}</p></div>
    <div class="detail-section"><h4>Descripción</h4><p>${escapeHtml(r.descripcion)}</p></div>
-   <div class="detail-section"><h4>Adjuntos (${attachments.length})</h4>${attachments.map(a=>`<div class="folder-document"><span>📎 ${escapeHtml(a.nombre_original)}</span>${a.url&&safeUrl(a.url)!=='#'?`<a href="${escapeHtml(safeUrl(a.url))}" target="_blank" rel="noopener noreferrer">Abrir (5 min)</a>`:'<span class="muted">'+(demo?'Archivo de demostración':'No disponible')+'</span>'}</div>`).join('')||'<p class="muted">Sin adjuntos.</p>'}</div>
+   <div class="detail-section"><h4>Adjuntos (${attachments.length})</h4>${attachments.map((a,index)=>`<div class="folder-document"><span>📎 ${escapeHtml(a.nombre_original||'Documento')}</span>${demo?'<span class="muted">Archivo de demostración</span>':`<button type="button" class="btn btn-secondary small" data-download-attachment="${index}">Descargar</button>`}</div>`).join('')||'<p class="muted">Sin adjuntos.</p>'}</div>
    <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha de emisión (automática)</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||fechaIngresoChile(r.creado_en))}" disabled aria-describedby="detail-issued-help"><span id="detail-issued-help" class="field-help">Se fija el día de recepción y no puede modificarse.</span></div><div class="field"><label for="detail-expiry">Fecha de vencimiento (editable)</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" min="${escapeHtml(r.emitida_en||fechaIngresoChile(r.creado_en))}" ${canWrite?'':'disabled'}></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteRequest?'<button id="detail-delete-request" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar solicitud</button>':''}</div>
    <div class="detail-section"><h4>Historial de estados</h4>${history.map(h=>`<p>${fdate(h.cambiado_en)} · ${escapeHtml(stateLabels[h.estado_anterior]||h.estado_anterior)} → <strong>${escapeHtml(stateLabels[h.estado_nuevo]||h.estado_nuevo)}</strong></p>`).join('')||'<p class="muted">Todavía no hay cambios.</p>'}</div>`;
   $('request-detail').innerHTML=html;$('request-detail').hidden=false;
+  if(!demo){
+   all('[data-download-attachment]').forEach(button=>button.addEventListener('click',async()=>{
+    if(!logged||staffRole==='cliente'||currentEpoch!==staffAccessEpoch)return;
+    const index=Number(button.dataset.downloadAttachment);
+    if(!Number.isInteger(index)||index<0||index>=attachments.length)return;
+    const file=attachments[index];
+    button.disabled=true;
+    try{
+     // El endpoint autenticado de Storage reevalúa RLS en cada descarga.
+     const {data:blob,error}=await sb.storage.from('adjuntos').download(file.ruta_storage);
+     if(error)throw error;
+     if(!blob||!logged||staffRole==='cliente'||currentEpoch!==staffAccessEpoch)return;
+     const objectUrl=URL.createObjectURL(blob);
+     const link=document.createElement('a');
+     link.href=objectUrl;
+     link.download=(String(file.nombre_original||'adjunto').split(/[\/\\]/).pop()||'adjunto').slice(0,160);
+     link.rel='noopener noreferrer';
+     document.body.appendChild(link);link.click();link.remove();
+     setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);
+    }catch(error){
+     message('No pudimos descargar el adjunto: '+formatError(error),'error');
+    }finally{button.disabled=false;}
+   }));
+  }
   $('detail-close').addEventListener('click',()=>{$('request-detail').hidden=true;selectedRequest=null;});
   if(canWrite)$('detail-save').addEventListener('click',()=>saveRequestChanges(id).catch(e=>message(formatError(e))));
   if(canDeleteRequest)$('detail-delete-request').addEventListener('click',()=>deleteRequest(id).catch(e=>message(formatError(e))));
@@ -857,10 +1100,15 @@
   renderAssets();
  }
  async function renderAssets(){
+  const currentEpoch=staffAccessEpoch;
+  if(!demo&&(!logged||staffRole!=='administrador'))return;
   const id=$('assets-project').value;
   if(!id){$('assets-list').innerHTML='<p class="muted">Selecciona un proyecto para consultar sus archivos.</p>';return;}
   if(demo){const records=data.assets.filter(a=>a.proyecto_id===id);$('assets-list').innerHTML=records.map(a=>`<div class="asset-item">📎 ${escapeHtml(a.nombre||a.descripcion||'Archivo')} · ${a.kind==='foto'?'Foto':'Documento'} ${a.visible_cliente?'· visible al cliente':''}</div>`).join('')||'<p class="muted">Sin archivos.</p>';return;}
   const [p,d]=await Promise.all([sb.from('foto_proyecto').select('*').eq('proyecto_id',id),sb.from('documento_proyecto').select('*').eq('proyecto_id',id)]);
+  // Una respuesta de red que llega después de cerrar sesión o revocar el rol
+  // nunca debe volver a mostrar nombres de archivos privados.
+  if(currentEpoch!==staffAccessEpoch||!logged||staffRole!=='administrador'||$('assets-project').value!==id)return;
   if(p.error||d.error){$('assets-list').textContent='No se pudo consultar los archivos.';return;}
   const items=[...(p.data||[]).map(a=>({name:a.descripcion||'Foto de avance',type:'Foto'})),...(d.data||[]).map(a=>({name:a.nombre,type:a.visible_cliente?'Documento visible':'Documento privado'}))];
   $('assets-list').innerHTML=items.map(a=>`<div class="asset-item">📎 ${escapeHtml(a.name)} · ${a.type}</div>`).join('')||'<p class="muted">Sin archivos.</p>';
@@ -933,38 +1181,50 @@
   const prev=$('registered-clients-prev'),next=$('registered-clients-next');
   prev.disabled=true;next.disabled=true;
   if(demo){
-   body.innerHTML='<tr><td colspan="3">El listado de cuentas requiere Supabase.</td></tr>';
+   body.innerHTML='<tr><td colspan="4">El listado de cuentas requiere Supabase.</td></tr>';
    feedback.textContent='';
    return;
   }
   feedback.textContent='Buscando cuentas de clientes…';
   const pageSize=50;
-  const {data,error}=await sb.rpc('list_registered_clients',{
-   p_search:registeredClientsSearch,p_limit:pageSize+1,p_offset:registeredClientsPage*pageSize
-  });
+  const params={p_search:registeredClientsSearch,p_limit:pageSize+1,p_offset:registeredClientsPage*pageSize};
+  let {data,error}=await sb.rpc('list_registered_clients_v2',params);
+  let hasConfirmationStatus=!error;
+  let legacyDirectory=false;
+  if(error?.code==='PGRST202'){
+   ({data,error}=await sb.rpc('list_registered_clients',params));
+   hasConfirmationStatus=false;
+   legacyDirectory=true;
+  }
   if(seq!==registeredClientsLoadId||!logged||staffRole!=='administrador')return;
   if(error){
    feedback.textContent='No se pudieron consultar los clientes registrados: '+error.message;
-   body.innerHTML='<tr><td colspan="3">No se pudo cargar la lista.</td></tr>';
+   body.innerHTML='<tr><td colspan="4">No se pudo cargar la lista.</td></tr>';
    return;
   }
   const records=Array.isArray(data)?data:[];
   const visible=records.slice(0,pageSize);
   const hasMore=records.length>pageSize;
   body.innerHTML=visible.map(record=>
-   `<tr><td>${escapeHtml(record.nombre||'—')}</td><td>${escapeHtml(record.correo||'—')}</td><td>${escapeHtml(fdate(record.registrado_en))}</td></tr>`
-  ).join('')||'<tr><td colspan="3">No hay cuentas de clientes registradas que coincidan con la búsqueda.</td></tr>';
+   `<tr><td>${escapeHtml(record.nombre||'—')}</td><td>${escapeHtml(record.correo||'—')}</td><td>${escapeHtml(fdate(record.registrado_en))}</td><td>${hasConfirmationStatus?(record.confirmado?'Confirmada':'Pendiente de confirmación'):'No disponible'}</td></tr>`
+  ).join('')||(legacyDirectory
+   ?'<tr><td colspan="4">El listado antiguo no muestra las cuentas pendientes de confirmar. Habilita el directorio completo para verlas.</td></tr>'
+   :'<tr><td colspan="4">No hay cuentas de clientes registradas que coincidan con la búsqueda.</td></tr>');
   prev.disabled=registeredClientsPage===0;
   next.disabled=!hasMore;
   $('registered-clients-page-label').textContent=visible.length
    ?'Mostrando '+(registeredClientsPage*pageSize+1)+'–'+(registeredClientsPage*pageSize+visible.length)
    :'Sin resultados';
-  feedback.textContent='Solo cuentas registradas. Las fichas de cotizaciones no aparecen aquí.';
+  feedback.textContent=legacyDirectory
+   ?'Directorio parcial: la consulta actual solo muestra perfiles creados tras confirmar el correo. Los registros pendientes estarán visibles al activar la versión completa.'
+   :'Solo cuentas registradas. Las fichas de cotizaciones no aparecen aquí.';
  }
  async function fetchStaff(){
   if(!logged||staffRole!=='administrador')return;
+  const currentEpoch=staffAccessEpoch;
   if(demo){$('staff-list').innerHTML='<p class="muted">Las invitaciones requieren conexión a Supabase.</p>';return;}
   const result=await invokeFunction('staff-management',{action:'list'});
+  if(currentEpoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
   staffRecords=result.usuarios||[];
   $('staff-list').innerHTML=staffRecords.map(user=>{
    return `<div class="service-manager-item"><div><strong>${escapeHtml(user.nombre)}</strong><small>${escapeHtml(user.correo)} · ${escapeHtml(user.rol)} · ${user.activo?'Activo':'Inactivo'}</small></div>${user.rol==='operador'?`<button type="button" class="btn btn-secondary small" data-toggle-user="${escapeHtml(user.id)}">${user.activo?'Desactivar':'Activar'}</button>`:''}</div>`;
@@ -1011,7 +1271,12 @@
    $('staff-name').removeAttribute('aria-invalid');
    $('staff-email').removeAttribute('aria-invalid');
    await fetchStaff();
-  }catch(e){$('staff-feedback').textContent=formatError(e);}finally{button.disabled=false;}
+  }catch(e){
+   const detail=formatError(e);
+   $('staff-feedback').textContent=e?.reviewRequired
+    ? detail+' No vuelvas a invitar ese correo hasta comprobar su estado en Supabase Auth y Personal autorizado.'
+    : detail;
+  }finally{button.disabled=false;}
  }
  function openPasswordChange(){
   if(demo||!logged)return;
@@ -1129,13 +1394,36 @@
   );
  }
  function attachEvents(){
+  window.addEventListener('focus',()=>{recheckStaffOnResume().catch(error=>console.warn('Autorización',error));});
+  document.addEventListener('visibilitychange',()=>{
+   if(!document.hidden)recheckStaffOnResume().catch(error=>console.warn('Autorización',error));
+  });
   all('[data-view]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
   all('[data-service]').forEach(b=>b.addEventListener('click',()=>{$('req-service').value=b.dataset.service;showView('cotizar');}));
   $('mobile-menu').addEventListener('click',()=>{const o=$('navigation').classList.toggle('open');$('mobile-menu').setAttribute('aria-expanded',String(o));});
   $('req-corporate').addEventListener('change',e=>{$('corporate-fields').hidden=!e.target.checked;});
   $('req-files').addEventListener('change',renderSelectedFiles);
   $('request-form').addEventListener('submit',handleSubmit);
+  $('req-email').addEventListener('input',()=>{
+   if(quoteEmailChallenge&&quoteEmailChallenge.email!==$('req-email').value.trim().toLowerCase()){
+    quoteEmailChallenge=null;
+    $('request-email-verification').hidden=true;
+    $('req-email-otp').value='';
+    $('request-submit').textContent='Enviar solicitud';
+   }
+  });
+  $('req-email-otp-restart').addEventListener('click',()=>{
+   quoteEmailChallenge=null;
+   $('request-email-verification').hidden=true;
+   $('req-email-otp').value='';
+   $('request-submit').textContent='Enviar solicitud';
+   message('Para solicitar otro código, completa la verificación anti-bots y pulsa Enviar solicitud.','info','form-result');
+  });
+
   $('request-form').addEventListener('reset',()=>{
+   quoteRequestId=crypto.randomUUID();
+   quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join('');
+   quoteEmailChallenge=null;$('request-email-verification').hidden=true;$('req-email-otp').value='';
    if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)window.turnstile.reset(turnstileWidgetId);
    turnstileToken='';refreshTurnstileState();
   });
@@ -1170,6 +1458,7 @@
    if($('client-register-consent').checked)$('client-register-feedback').textContent='';
   });
   $('login-recovery').addEventListener('click',()=>requestPasswordRecovery());
+  $('login-resend-confirmation').addEventListener('click',()=>resendSignupConfirmation());
   $('demo-login').addEventListener('click',()=>{logged=true;staffRole=$('demo-role-select').value;displayAuth().catch(e=>message(formatError(e)));});
   for(const id of ['logout','client-logout'])$(id).addEventListener('click',async()=>{const approved=await showSefelDialog({title:'¿Cerrar sesión?',message:'Vas a salir de tu cuenta SEFEL. Para volver a ingresar necesitarás tu correo y contraseña.',actionLabel:'Cerrar sesión',kind:'info'});if(!approved)return;try{await signOut();await showSefelDialog({title:'Sesión cerrada',message:'Tu sesión en SEFEL se cerró correctamente.',actionLabel:'Aceptar',kind:'success',notice:true});}catch(e){message(formatError(e));}});
   $('staff-invite-form').addEventListener('submit',inviteStaff);
@@ -1214,9 +1503,19 @@
   $('upload-asset').addEventListener('click',uploadAsset);
   $('generate-code').addEventListener('click',generateCode);
  }
+ function configureQuoteFileTypes(){
+  // No ofrecer Word antes de que Storage, Edge y PostgreSQL estén preparados.
+  const quoteDocxEnabled=cfg.allowQuoteDocx===true;
+  $('req-files').accept=quoteDocxEnabled
+   ? '.jpg,.jpeg,.png,.pdf,.docx,image/jpeg,image/png,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+   : '.jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf';
+  $('req-file-types').textContent=(quoteDocxEnabled?'JPG, PNG, PDF o Word (.docx)':'JPG, PNG o PDF')
+   +' · máximo 10 MB por archivo · 3 archivos · 18 MB en total.';
+ }
  function init(){
   initThemePicker();
   attachEvents();
+  configureQuoteFileTypes();
   document.querySelector('.demo-cleanup').hidden=!demo;
   $('login-recovery-panel').hidden=demo;
   $('login-register-toggle').hidden=demo;
