@@ -1,6 +1,7 @@
 import {createClient} from 'npm:@supabase/supabase-js@2';
 import {json,getCors,isAllowedOrigin,getAdminClient} from '../_shared/core.ts';
 import {validStaffName,validStaffEmail} from '../_shared/staff-validation.ts';
+import {inviteOperatorSafely} from '../_shared/staff-invitation.ts';
 
 // Las operaciones de personal exigen una sesión real de administrador.
 Deno.serve(async(req:Request)=>{
@@ -18,7 +19,9 @@ Deno.serve(async(req:Request)=>{
   const {data:profile,error:staffError}=await sup.from('administrador').select('rol,activo').eq('id',user.id).maybeSingle();
   if(staffError||profile?.rol!=='administrador'||!profile?.activo)
    return json({error:'Solo el administrador puede gestionar operadores.'},403,cors);
-  const body=await req.json().catch(()=>null);
+  const raw=await req.text();
+  if(raw.length>8192)return json({error:'Solicitud demasiado grande.'},413,cors);
+  const body=JSON.parse(raw||'null');
   if(!body||typeof body!=='object')return json({error:'Datos inválidos.'},400,cors);
   if(body.action==='list'){
    const {data,error}=await sup.from('administrador').select('id,nombre,correo,rol,activo,creado_en').order('creado_en',{ascending:true});
@@ -32,27 +35,63 @@ Deno.serve(async(req:Request)=>{
     return json({error:'Ingresa un correo válido.'},422,cors);
    if(!validStaffName(nombre))
     return json({error:'Ingresa nombre y apellido válidos.'},422,cors);
-   const {data:existing}=await sup.from('administrador').select('id').eq('correo',correo).maybeSingle();
+   const {data:existing,error:existingError}=await sup.from('administrador')
+    .select('id').eq('correo',correo).maybeSingle();
+   if(existingError)return json({error:'No se pudo comprobar si ya existe el operador.'},503,cors);
    if(existing)return json({error:'Este correo ya tiene una cuenta de personal.'},409,cors);
    const allowed=(Deno.env.get('ALLOWED_ORIGINS')||'').split(',').map(s=>s.trim());
    if(!allowed.includes('https://sefel-django-v9.netlify.app'))
     return json({error:'Falta autorizar el dominio público en Supabase.'},503,cors);
    const origin=req.headers.get('origin')||'';
    const redirectTo=origin==='https://bryan-pb.github.io'?'https://bryan-pb.github.io/SEFEL_Django_v9/':'https://sefel-django-v9.netlify.app/';
-   const {data:invited,error:inviteError}=await sup.auth.admin.inviteUserByEmail(correo,{redirectTo});
-   if(inviteError||!invited.user)return json({error:'No fue posible enviar la invitación. Comprueba Supabase Auth.'},422,cors);
-   const {error:insertError}=await sup.from('administrador').insert({id:invited.user.id,correo,nombre,rol:'operador',activo:true});
-   if(insertError)throw insertError;
+   const outcome=await inviteOperatorSafely(correo,nombre,redirectTo,{
+    invite:async(email,redirect)=>{
+     const {data,error}=await sup.auth.admin.inviteUserByEmail(email,{redirectTo:redirect});
+     return {user:data?.user||null,error};
+    },
+    insertProfile:async(id,email,name)=>{
+     const {error}=await sup.from('administrador').insert({
+      id,correo:email,nombre:name,rol:'operador',activo:true
+     });
+     return {error};
+    },
+    getById:async(id)=>{
+     const {data,error}=await sup.auth.admin.getUserById(id);
+     return {user:data?.user||null,error};
+    },
+    hasAnyProfile:async(id)=>{
+     const [staff,customer]=await Promise.all([
+      sup.from('administrador').select('id').eq('id',id).maybeSingle(),
+      sup.from('cuenta_cliente').select('user_id').eq('user_id',id).maybeSingle()
+     ]);
+     if(staff.error||customer.error)return null;
+     return Boolean(staff.data||customer.data);
+    },
+    deleteNewInvite:async(id)=>{
+     const {error}=await sup.auth.admin.deleteUser(id);
+     return !error;
+    }
+   });
+   if(!outcome.ok){
+    console.warn('staff-invitation',outcome.kind);
+    return json({error:outcome.reason,
+      requiere_revision:outcome.kind==='manual_review'},
+      outcome.kind==='invite_failed'?422:503,cors);
+   }
    return json({ok:true,mensaje:'Invitación enviada al operador.'},200,cors);
   }
   if(body.action==='set_active'){
    const id=String(body.id||'');
    if(!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id))return json({error:'Identificador inválido.'},422,cors);
-   const {data:target}=await sup.from('administrador').select('id,rol').eq('id',id).maybeSingle();
+   if(typeof body.activo!=='boolean')return json({error:'Estado de operador inválido.'},422,cors);
+   const {data:target,error:targetError}=await sup.from('administrador').select('id,rol').eq('id',id).maybeSingle();
+   if(targetError)return json({error:'No se pudo verificar al operador.'},503,cors);
    if(target?.rol!=='operador')return json({error:'Solo se pueden activar o desactivar operadores.'},403,cors);
-   const {error}=await sup.from('administrador').update({activo:body.activo===true}).eq('id',id).eq('rol','operador');
+   const {data:updated,error}=await sup.from('administrador')
+    .update({activo:body.activo}).eq('id',id).eq('rol','operador').select('id,activo').maybeSingle();
    if(error)throw error;
-   return json({ok:true},200,cors);
+   if(!updated)return json({error:'La cuenta cambió; actualiza la lista antes de continuar.'},409,cors);
+   return json({ok:true,activo:updated.activo},200,cors);
   }
   return json({error:'Operación desconocida.'},400,cors);
  }catch(e){
