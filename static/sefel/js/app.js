@@ -739,19 +739,41 @@
     sb.from('historial_estado').select('id,estado_anterior,estado_nuevo,cambiado_en').eq('solicitud_id',id).order('cambiado_en',{ascending:false})
    ]);
    if(a.error||h.error)throw (a.error||h.error);
-   attachments=await Promise.all((a.data||[]).map(async x=>{
-    const {data:link,error}=await sb.storage.from('adjuntos').createSignedUrl(x.ruta_storage,300);
-    return {...x,url:error?null:link?.signedUrl};
-   }));history=h.data||[];
+   // No emitir enlaces firmados persistentes: cada descarga revisa RLS con la sesión actual.
+   attachments=a.data||[];history=h.data||[];
   }
   if(currentEpoch!==staffAccessEpoch||!logged||staffRole==='cliente')return;
   const html=`<div class="admin-toolbar"><div><h3>Detalle ${folio(r.folio)}</h3><p class="muted">Registrada el ${fdate(r.creado_en)}.</p></div><button class="btn btn-secondary small" type="button" id="detail-close">Cerrar detalle</button></div>
    <div class="request-details-grid"><p><strong>Cliente</strong>${escapeHtml(r.cliente?.nombre||'—')}</p><p><strong>Correo</strong>${escapeHtml(r.cliente?.correo||'—')}</p><p><strong>Teléfono</strong>${escapeHtml(r.cliente?.telefono||'—')}</p><p><strong>Empresa</strong>${escapeHtml(r.cliente?.empresa?.razon_social||'Particular')} ${escapeHtml(r.cliente?.empresa?.rut_empresa||'')}</p><p><strong>Servicio</strong>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||'—')}</p><p><strong>Comuna</strong>${escapeHtml(r.comuna)}</p><p><strong>Prioridad</strong>${escapeHtml(priorityLabels[r.prioridad]||(r.urgente?'Urgente':'Normal'))}</p><p><strong>Estado actual</strong>${stateLabels[r.estado]}</p><p><strong>Orden de compra</strong>${escapeHtml(r.orden_compra||'—')}</p><p><strong>Centro de costo</strong>${escapeHtml(r.centro_costo||'—')}</p></div>
    <div class="detail-section"><h4>Descripción</h4><p>${escapeHtml(r.descripcion)}</p></div>
-   <div class="detail-section"><h4>Adjuntos (${attachments.length})</h4>${attachments.map(a=>`<div class="folder-document"><span>📎 ${escapeHtml(a.nombre_original)}</span>${a.url&&safeUrl(a.url)!=='#'?`<a href="${escapeHtml(safeUrl(a.url))}" target="_blank" rel="noopener noreferrer">Abrir (5 min)</a>`:'<span class="muted">'+(demo?'Archivo de demostración':'No disponible')+'</span>'}</div>`).join('')||'<p class="muted">Sin adjuntos.</p>'}</div>
+   <div class="detail-section"><h4>Adjuntos (${attachments.length})</h4>${attachments.map((a,index)=>`<div class="folder-document"><span>📎 ${escapeHtml(a.nombre_original||'Documento')}</span>${demo?'<span class="muted">Archivo de demostración</span>':`<button type="button" class="btn btn-secondary small" data-download-attachment="${index}">Descargar</button>`}</div>`).join('')||'<p class="muted">Sin adjuntos.</p>'}</div>
    <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha de emisión (automática)</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||fechaIngresoChile(r.creado_en))}" disabled aria-describedby="detail-issued-help"><span id="detail-issued-help" class="field-help">Se fija el día de recepción y no puede modificarse.</span></div><div class="field"><label for="detail-expiry">Fecha de vencimiento (editable)</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" min="${escapeHtml(r.emitida_en||fechaIngresoChile(r.creado_en))}" ${canWrite?'':'disabled'}></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteRequest?'<button id="detail-delete-request" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar solicitud</button>':''}</div>
    <div class="detail-section"><h4>Historial de estados</h4>${history.map(h=>`<p>${fdate(h.cambiado_en)} · ${escapeHtml(stateLabels[h.estado_anterior]||h.estado_anterior)} → <strong>${escapeHtml(stateLabels[h.estado_nuevo]||h.estado_nuevo)}</strong></p>`).join('')||'<p class="muted">Todavía no hay cambios.</p>'}</div>`;
   $('request-detail').innerHTML=html;$('request-detail').hidden=false;
+  if(!demo){
+   all('[data-download-attachment]').forEach(button=>button.addEventListener('click',async()=>{
+    if(!logged||staffRole==='cliente'||currentEpoch!==staffAccessEpoch)return;
+    const index=Number(button.dataset.downloadAttachment);
+    if(!Number.isInteger(index)||index<0||index>=attachments.length)return;
+    const file=attachments[index];
+    button.disabled=true;
+    try{
+     // El endpoint autenticado de Storage reevalúa RLS en cada descarga.
+     const {data:blob,error}=await sb.storage.from('adjuntos').download(file.ruta_storage);
+     if(error)throw error;
+     if(!blob||!logged||staffRole==='cliente'||currentEpoch!==staffAccessEpoch)return;
+     const objectUrl=URL.createObjectURL(blob);
+     const link=document.createElement('a');
+     link.href=objectUrl;
+     link.download=(String(file.nombre_original||'adjunto').split(/[\/\\]/).pop()||'adjunto').slice(0,160);
+     link.rel='noopener noreferrer';
+     document.body.appendChild(link);link.click();link.remove();
+     setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);
+    }catch(error){
+     message('No pudimos descargar el adjunto: '+formatError(error),'error');
+    }finally{button.disabled=false;}
+   }));
+  }
   $('detail-close').addEventListener('click',()=>{$('request-detail').hidden=true;selectedRequest=null;});
   if(canWrite)$('detail-save').addEventListener('click',()=>saveRequestChanges(id).catch(e=>message(formatError(e))));
   if(canDeleteRequest)$('detail-delete-request').addEventListener('click',()=>deleteRequest(id).catch(e=>message(formatError(e))));
