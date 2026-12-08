@@ -1,0 +1,2 @@
+# Cambio de contraseña de clientes
+El formulario compartido estaba anidado en admin-block; displayAuth oculta admin-block para clientes, por lo que hidden=false del formulario no bastaba. Se mueve el formulario fuera de los paneles de rol en ambas plantillas y se sincronizan los controles de Django. Se conserva una sola instancia, mismos identificadores y guardas de autorización; no se cambia Auth ni contraseña de ninguna cuenta. Pruebas de estructura y visibilidad por rol, recuperación y cancelación. Pendiente CI, publicación y prueba real en móvil y PC.
