@@ -12,5 +12,5 @@ window.SEFEL_CONFIG = {
   // SQL y Edge v13 instalados; configuración del servidor confirmada por el propietario.
   quoteReceiptRecovery: true,
   // Activar únicamente después de actualizar función SQL y bucket privado de Supabase.
-  allowQuoteDocx: false
+  allowQuoteDocx: true
 };

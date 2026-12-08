@@ -5,7 +5,7 @@ import {runInNewContext} from 'node:vm';
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 
-test('build de producción conserva modo live y deja deshabilitadas migraciones pendientes',()=>{
+test('build de producción conserva modo live y habilita Word después de actualizar el servidor',()=>{
  const window={};
  runInNewContext(read('_public_dist/config.js'),{window});
  const c=window.SEFEL_CONFIG;
@@ -14,7 +14,7 @@ test('build de producción conserva modo live y deja deshabilitadas migraciones 
  assert.match(c.publishableKey,/^sb_publishable_/);
  assert.equal(c.quoteEmailVerification,false);
  assert.equal(c.quoteReceiptRecovery,true);
- assert.equal(c.allowQuoteDocx,false);
+ assert.equal(c.allowQuoteDocx,true);
 });
 
 test('la integración de backend se mantiene con las acciones publicadas',()=>{
@@ -27,7 +27,7 @@ test('la integración de backend se mantiene con las acciones publicadas',()=>{
  assert.equal(source,read('static/sefel/js/app.js'));
 });
 
-test('la publicación no exige habilitar Edge de OTP ni DOCX en el navegador',()=>{
+test('la publicación conserva validadores restrictivos por defecto',()=>{
  const content=read('_public_dist/index.html');
  assert.match(content,/id="req-files"/);
  assert.match(content,/id="registered-clients-body"/);
