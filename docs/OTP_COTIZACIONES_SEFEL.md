@@ -11,3 +11,7 @@ PR #32 fusionado (fc8b678), 20 pruebas Deno y contratos SQL aprobados. Migració
 
 ## Preparación de activación del formulario
 Bloqueo temporal del formulario durante solicitudes y guardado, validación UUID y vigencia del desafío, mensajes específicos de rechazo OTP y conservación de datos. El propietario confirmó creación de las dos variables; ENABLE_QUOTE_EMAIL_OTP sigue en false. No se verificó el secreto mediante API. Activación pendiente de CI y publicación coordinada.
+
+
+## Transición coordinada sin bloqueo del formulario
+La bandera pública permanece inicialmente en false. Al exigir OTP en Supabase, el submit-request v15 devuelve fields.email_otp_code antes de subir archivos o guardar; el frontend actualizado activa la etapa OTP en memoria, conserva datos y adjuntos, y pide repetir Turnstile para solicitar el código. Esto permite publicar primero el frontend sin deshabilitar cotizaciones. Solo cambiar ENABLE_QUOTE_EMAIL_OTP a true después de CI y publicación de esta transición. Después de una prueba real exitosa se podrá establecer quoteEmailVerification=true en la configuración pública para mostrar Solicitar código desde el inicio. Los navegadores con JS antiguo deberán recargar. No se garantiza entrega Gmail hasta probarla.

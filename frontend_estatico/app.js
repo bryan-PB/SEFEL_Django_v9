@@ -406,6 +406,15 @@
   }catch(e){
    requestForm.inert=false;
    if(e?.fields&&typeof e.fields==='object')formErrors(e.fields);
+   if(!demo&&e?.fields?.email_otp_code&&cfg.quoteEmailVerification!==true){
+    cfg.quoteEmailVerification=true;
+    quoteEmailChallenge=null;
+    $('request-email-verification').hidden=true;
+    $('req-email-otp').value='';
+    formErrors({});
+    message('Ahora es necesario verificar tu correo. Completa la verificación anti-bots y pulsa Solicitar código. Conservamos tus datos y adjuntos.','info','form-result');
+    return;
+   }
    if(needsEmailOtp&&e?.fields?.email_otp_code){
     message('No se confirmó el código. Revisa los seis dígitos o solicita otro. Conservamos tus datos y adjuntos.','error','form-result');
     return;
@@ -418,7 +427,7 @@
    requestForm.inert=false;
    quoteSubmissionInFlight=false;
    turnstileToken='';
-   button.textContent=needsEmailOtp?(quoteEmailChallenge?'Confirmar correo y enviar solicitud':'Solicitar código'):'Enviar solicitud';
+   button.textContent=!demo&&cfg.quoteEmailVerification===true?(quoteEmailChallenge?'Confirmar correo y enviar solicitud':'Solicitar código'):'Enviar solicitud';
    let captchaResetFailed=false;
    try{
     if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)
