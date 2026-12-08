@@ -8,12 +8,12 @@ const app=read('frontend_estatico/app.js');
 const django=read('static/sefel/js/app.js');
 
 function controlledPromise(){
- let resolve;
- const promise=new Promise(res=>{resolve=res;});
- return {promise,resolve};
+ let resolve,reject;
+ const promise=new Promise((res,rej)=>{resolve=res;reject=rej;});
+ return {promise,resolve,reject};
 }
 
-function harness({otp=false,expired=false}={}){
+function harness({otp=false,expired=false,demoMode=false,captchaResetFails=false}={}){
  const pending=controlledPromise(),calls={submit:0,show:0,clear:0,msg:[],reset:0};
  const nodes=new Map();
  const $=id=>{
@@ -26,16 +26,16 @@ function harness({otp=false,expired=false}={}){
  const input={correo:'cliente@ejemplo.test'};
  const context={
   $,
-  cfg:{quoteEmailVerification:otp,quoteReceiptRecovery:false,allowQuoteDocx:false},
-  demo:false,
+  cfg:{quoteEmailVerification:otp,quoteReceiptRecovery:false,allowQuoteDocx:false,turnstileSiteKey:'sitekey-prueba'},
+  demo:demoMode,
   turnstileToken:'captcha-prueba',
-  turnstileWidgetId:null,
+  turnstileWidgetId:captchaResetFails?'widget-prueba':null,
   quoteSubmissionInFlight:false,
   quoteEmailChallenge:otp?{
    id:'aaaabbbb-cccc-4ddd-8eee-000000000001',
    email:input.correo,expiresAt:Date.now()+(expired?-10000:600000)
   }:null,
-  window:{},
+  window:captchaResetFails?{turnstile:{reset(){throw new Error('widget inaccesible')}}}:{},
   Date,
   clearMessage(){calls.clear++},
   getFormValues(){return input},
@@ -51,7 +51,10 @@ function harness({otp=false,expired=false}={}){
  const begin=app.indexOf(' async function handleSubmit(event){');
  const end=app.indexOf(' async function fetchPublicProjects(){',begin);
  assert.ok(begin>0&&end>begin);
- const fn=runInNewContext(app.slice(begin,end)+';handleSubmit',context);
+ const refreshStart=app.indexOf(' function refreshTurnstileState(){');
+ const refreshEnd=app.indexOf(' function setupTurnstile(){',refreshStart);
+ assert.ok(refreshStart>0&&refreshEnd>refreshStart);
+ const fn=runInNewContext(app.slice(refreshStart,refreshEnd)+app.slice(begin,end)+';handleSubmit',context);
  return {context,pending,calls,$,submit:()=>fn({preventDefault(){}})};
 }
 
@@ -99,4 +102,57 @@ test('Django usa exactamente la misma protección de envíos y caducidad',()=>{
  assert.match(app,/quoteEmailChallenge\.expiresAt/);
  assert.match(app,/expiresAt:Date\.now\(\)/);
  assert.match(read('frontend_estatico/index.html'),/id="req-email-otp-restart"/);
+});
+
+
+test('una desconexión conserva campos y adjuntos y no confirma un folio inexistente',async()=>{
+ const {context,pending,calls,$,submit}=harness();
+ $('req-nombre').value='Cliente de prueba';
+ const attachment={name:'ejemplo.pdf'};
+ $('req-files').files=[attachment];
+ const task=submit();
+ await Promise.resolve();
+ pending.reject(new Error('conexión interrumpida'));
+ await task;
+ assert.equal(calls.show,0);
+ assert.equal(calls.reset,0);
+ assert.equal($('req-nombre').value,'Cliente de prueba');
+ assert.equal($('req-files').files[0],attachment);
+ assert.equal(context.quoteSubmissionInFlight,false);
+ assert.equal(context.turnstileToken,'');
+ assert.equal($('request-submit').textContent,'Enviar solicitud');
+ assert.equal($('request-submit').disabled,true);
+ assert.match(calls.msg[0][0],/confirma con SEFEL si existe un folio/);
+});
+
+test('un fallo al reiniciar Turnstile no deja el formulario en estado guardando',async()=>{
+ const {context,pending,calls,$,submit}=harness({captchaResetFails:true});
+ const task=submit();
+ pending.reject(new Error('conexión interrumpida'));
+ await task;
+ assert.equal(calls.reset,0);
+ assert.equal(context.quoteSubmissionInFlight,false);
+ assert.equal(context.turnstileToken,'');
+ assert.equal($('request-submit').textContent,'Enviar solicitud');
+ assert.equal($('request-submit').disabled,true);
+ assert.match($('turnstile-notice').textContent,/No fue posible reiniciar/);
+});
+
+test('Turnstile no vuelve a habilitar el botón mientras se está enviando',async()=>{
+ const {context,pending,$,submit}=harness();
+ const task=submit();
+ context.refreshTurnstileState();
+ assert.equal($('request-submit').disabled,true);
+ pending.resolve({id:'solicitud-test',folio:103});
+ await task;
+});
+
+test('el modo demo permite volver a enviar después de finalizar',async()=>{
+ const {context,pending,$,submit}=harness({demoMode:true});
+ const task=submit();
+ assert.equal($('request-submit').disabled,true);
+ pending.resolve({id:'solicitud-test',folio:104});
+ await task;
+ assert.equal(context.quoteSubmissionInFlight,false);
+ assert.equal($('request-submit').disabled,false);
 });
