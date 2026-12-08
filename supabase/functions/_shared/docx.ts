@@ -2,6 +2,13 @@
 // No es un antivirus ni una validación completa de Word.
 export const DOCX_MIME='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const MAX_EXPANDED=64*1024*1024;
+const CRC_TABLE=Uint32Array.from({length:256},(_,n)=>{
+ let c=n;for(let i=0;i<8;i++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);return c>>>0;
+});
+function updateCRC(crc:number,bytes:Uint8Array){
+ for(const b of bytes)crc=CRC_TABLE[(crc^b)&255]^(crc>>>8);
+ return crc>>>0;
+}
 export async function validDocxArchive(bytes:Uint8Array):Promise<boolean>{
  try{
   if(bytes.length<120||bytes.length>10485760)return false;
@@ -48,19 +55,20 @@ export async function validDocxArchive(bytes:Uint8Array):Promise<boolean>{
    const mustRead=['[Content_Types].xml','_rels/.rels','word/document.xml'].includes(name);
    if(mustRead&&original===0)return false;
    const content=bytes.slice(dataStart,dataStart+compressed);
-   let actual=0;const parts:Uint8Array[]=[];
-   if(method===0){actual=content.length;if(mustRead)parts.push(content);}
+   let actual=0,actualCRC=0xffffffff;const parts:Uint8Array[]=[];
+   if(method===0){actual=content.length;actualCRC=updateCRC(actualCRC,content);if(mustRead)parts.push(content);}
    else{
     const reader=new Blob([content]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
     try{
      while(true){const {done,value}=await reader.read();if(done)break;
       actual+=value.length;
       if(actual>original){await reader.cancel();return false;}
+      actualCRC=updateCRC(actualCRC,value);
       if(mustRead)parts.push(value);
      }
     }finally{reader.releaseLock();}
    }
-   if(actual!==original)return false;
+   if(actual!==original||((actualCRC^0xffffffff)>>>0)!==crc)return false;
    if(mustRead){
     const joined=new Uint8Array(actual);let k=0;for(const part of parts){joined.set(part,k);k+=part.length;}
     const xml=decoder.decode(joined);
