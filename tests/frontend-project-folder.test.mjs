@@ -30,3 +30,7 @@ test('Interfaz distingue proyectos y revisa archivos antes de subir',()=>{
  assert.ok(app.indexOf('V.assetDuplicate(file.name,[...')<app.indexOf("sb.storage.from('proyectos').upload(path,file"));
  assert.match(app,/id="folder-back"/);assert.equal(app,read('static/sefel/js/app.js'));assert.equal(read('frontend_estatico/validaciones.js'),read('static/sefel/js/validaciones.js'));
 });
+
+test('Editar proyectos históricos utiliza UPDATE, no INSERT con conflicto',()=>{
+ assert.match(app,/const operation=originalId\?sb\.from\('proyecto'\)\.update\(value\)\.eq\('id',originalId\):sb\.from\('proyecto'\)\.insert\(value\)/);
+});

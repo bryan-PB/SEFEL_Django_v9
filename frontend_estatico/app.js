@@ -1169,8 +1169,9 @@
     if(file){if(file.size>800000)throw new Error('Para mantener la demo ligera, la portada debe ser inferior a 800 KB. En Supabase admite 10 MB.');record.portada_ruta=await fileToDataUrl(file);}
     if(index>=0)data.projects[index]=record;else data.projects.push(record);persist();
    }else{
-    const record=originalId?{...value,id:originalId}:value;
-    const {data:saved,error}=await sb.from('proyecto').upsert(record).select('id').single();
+    // UPDATE explícito: permite editar datos de un proyecto histórico sin intentar insertarlo otra vez.
+    const operation=originalId?sb.from('proyecto').update(value).eq('id',originalId):sb.from('proyecto').insert(value);
+    const {data:saved,error}=await operation.select('id').single();
     if(error)throw error;savedId=saved.id;
     if(file){
      const ext=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg';
