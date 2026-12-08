@@ -4,6 +4,9 @@ on:
     paths:
       - 'docs/sql/gestion_cuentas_aislada.sql'
       - 'tests/sql/account-*.sql'
+      - 'supabase/functions/staff-management/**'
+      - 'supabase/functions/tests/account-actions.test.ts'
+      - 'supabase/functions/_shared/**'
       - '.github/workflows/account-management-contracts.yml'
   workflow_dispatch:
 permissions:
@@ -35,3 +38,7 @@ jobs:
       - run: psql -v ON_ERROR_STOP=1 -f tests/sql/account-fixture.sql
       - run: psql -v ON_ERROR_STOP=1 -f docs/sql/gestion_cuentas_aislada.sql
       - run: psql -v ON_ERROR_STOP=1 -f tests/sql/account-contracts.sql
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno test --allow-env supabase/functions/tests/account-actions.test.ts

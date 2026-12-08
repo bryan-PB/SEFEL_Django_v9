@@ -1,5 +1,6 @@
 import {createClient} from 'npm:@supabase/supabase-js@2';
 import {json,getCors,isAllowedOrigin,getAdminClient} from '../_shared/core.ts';
+import {manageAccount} from './account-actions.ts';
 import {validStaffName,validStaffEmail} from '../_shared/staff-validation.ts';
 
 // Las operaciones de personal exigen una sesión real de administrador.
@@ -45,15 +46,7 @@ Deno.serve(async(req:Request)=>{
    if(insertError)throw insertError;
    return json({ok:true,mensaje:'Invitación enviada al operador.'},200,cors);
   }
-  if(body.action==='set_active'){
-   const id=String(body.id||'');
-   if(!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id))return json({error:'Identificador inválido.'},422,cors);
-   const {data:target}=await sup.from('administrador').select('id,rol').eq('id',id).maybeSingle();
-   if(target?.rol!=='operador')return json({error:'Solo se pueden activar o desactivar operadores.'},403,cors);
-   const {error}=await sup.from('administrador').update({activo:body.activo===true}).eq('id',id).eq('rol','operador');
-   if(error)throw error;
-   return json({ok:true},200,cors);
-  }
+  if(body.action==='set_active'||body.action==='manage_account')return await manageAccount(sup,user.id,body,cors);
   return json({error:'Operación desconocida.'},400,cors);
  }catch(e){
   console.error('staff-management',e instanceof Error?e.message:'Error inesperado');
