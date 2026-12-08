@@ -1,0 +1,54 @@
+name: SEFEL CP-17 y CP-18 - Recuperación QA
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/backup-recovery-qa.yml'
+      - 'tests/sql/backup-*.sql'
+      - 'tests/sql/backup-recovery.sh'
+      - 'tests/sql/receipt-fixture.sql'
+      - 'docs/sql/contactos_historicos_aislado.sql'
+      - 'docs/sql/docx_cotizaciones_aislado.sql'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      source:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sefel_qa
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sefel_qa"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 8
+      destination:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sefel_qa
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sefel_qa"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ejecutar respaldo y restauración aislada
+        run: bash tests/sql/backup-recovery.sh
+      - name: Conservar evidencia sin datos privados
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidencia-CP17-CP18
+          path: evidencia-recuperacion/resultado.txt
+          retention-days: 14
+          if-no-files-found: warn
