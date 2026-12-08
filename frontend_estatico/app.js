@@ -198,14 +198,14 @@
  function rutOk(raw){
   const normalized=String(raw||'').replace(/[.\s]/g,'').toUpperCase();
   if(!/^\d{7,8}-[0-9K]$/.test(normalized))return false;
-  const [digits,check]=normalized.split('-');let sum=0,mult=2;
+  const [digits,check]=normalized.split('-');if(/^(\d)\1+$/.test(digits))return false;let sum=0,mult=2;
   for(let i=digits.length-1;i>=0;i--){sum+=Number(digits[i])*mult;mult=mult===7?2:mult+1;}
   const n=11-sum%11;return (n===11?'0':n===10?'K':String(n))===check;
  }
  function validateClient(v,files){
   const e={};
   e.nombre=V.clientName(v.nombre);
-  e.correo=V.email(v.correo);
+  e.correo=V.quoteEmail(v.correo);
   e.correo_confirmacion=V.confirmEmail(v.correo,v.correo_confirmacion);
   if(!v.correo_confirmacion)e.correo_confirmacion='Repite tu correo para evitar errores.';
   e.telefono=V.phone(v.telefono);
@@ -215,7 +215,7 @@
   if(!Object.keys(priorityLabels).includes(v.prioridad))e.prioridad='Elige una prioridad válida.';
   if(v.comuna.trim().length<2||v.comuna.length>80)e.comuna='Indica la comuna del proyecto.';
   e.descripcion=V.description(v.descripcion,{minimum:30,words:4,maximum:4000,label:'descripción del trabajo'});
-  if(v.corporativo&&!rutOk(v.rut_empresa))e.rut_empresa='RUT inválido: revisa el dígito verificador.';
+  if(v.corporativo&&!rutOk(v.rut_empresa))e.rut_empresa='Revisa el RUT: dígito verificador o patrón repetitivo no admitido.';
   if(v.corporativo)e.razon_social=V.company(v.razon_social);
   if(!v.acepta_datos)e.acepta_datos='Debes aceptar el tratamiento de datos.';
   const allowDocx=cfg.allowQuoteDocx===true;

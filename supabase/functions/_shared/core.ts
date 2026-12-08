@@ -4,6 +4,22 @@ export const MAX_TOTAL = 18 * 1024 * 1024;
 export const SERVICE_IDS = ['estructuras','fabricacion','obra_civil','mantencion','otro'];
 export const FILE_MIMES = ['image/jpeg','image/png','application/pdf'];
 
+// Reglas conservadoras para detectar relleno evidente, no verificar identidades.
+const fillerWords=new Set(['caca','popo','asdf','qwer','zxcv','sdfgh','hjkl']);
+function contentTokens(value:unknown){return String(value??'').normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];}
+function noisyWord(word:string){
+ if(!/^[a-z]{8,}$/.test(word))return false;
+ const distinct=new Set(word).size,pairs=Array.from({length:word.length-1},(_,i)=>word.slice(i,i+2));
+ return distinct<=5&&distinct/word.length<=0.5&&new Set(pairs).size/pairs.length<=0.7;
+}
+function obviousNoise(value:unknown){
+ const tokens=contentTokens(value).filter(w=>/\p{L}/u.test(w)),long=tokens.filter(w=>w.length>=8);
+ return long.length>=2&&long.length>=tokens.length/2&&long.filter(noisyWord).length>=Math.ceil(long.length*0.75);
+}
+function fakeName(value:unknown){const t=contentTokens(value);return t.length>=2&&t.every(w=>fillerWords.has(w)||noisyWord(w));}
+function fakeCompany(value:unknown){const t=contentTokens(value).filter(w=>!['spa','ltda','limitada','sa','eirl','s','a'].includes(w));return t.length>0&&t.every(w=>fillerWords.has(w)||noisyWord(w));}
+function fakeQuoteEmail(value:unknown){const [local,domain]=String(value??'').trim().toLowerCase().split('@');return !!domain&&fillerWords.has(local.split('+')[0])&&fillerWords.has(domain.split('.')[0]);}
+
 function words(value:string){return String(value).match(/[\p{L}\p{N}]+/gu)?.filter(w=>/[\p{L}]/u.test(w))||[];}
 function isFiller(value:string){
  const s=String(value||'').toLowerCase();const w=words(s);
@@ -15,7 +31,7 @@ function isFiller(value:string){
 }
 export function validName(value:string){
  const s=String(value||'').trim().replace(/\s+/g,' ');
- return s.length>=5&&s.length<=120&&s.split(' ').length>=2&&/^[\p{L}\p{M}]+(?:[ .’'\-][\p{L}\p{M}]+)*$/u.test(s)&&!isFiller(s);
+ return s.length>=5&&s.length<=120&&s.split(' ').length>=2&&/^[\p{L}\p{M}]+(?:[ .’'\-][\p{L}\p{M}]+)*$/u.test(s)&&!isFiller(s)&&!fakeName(s);
 }
 export function validEmail(value:unknown) {
  if(typeof value!=='string')return false;
@@ -24,10 +40,16 @@ export function validEmail(value:unknown) {
  const domain=s.split('@')[1];
  return !/^(?:gmail|gmai1|gmial|gmal)\.(?:cl|con|co|com\.cl)$|^(?:gmai1|gmial|gmal)\.com$/.test(domain);
 }
+export function validQuoteEmail(value:unknown){return validEmail(value)&&!fakeQuoteEmail(value);}
+export function validCompany(value:unknown){
+ if(typeof value!=='string')return false;
+ const s=value.trim();
+ return s.length>=3&&s.length<=200&&/[\p{L}]{3,}/u.test(s)&&/^[\p{L}\p{M}\p{N} .,'’&()\-\/]+$/u.test(s)&&!fakeCompany(s)&&!isFiller(s);
+}
 export function validDescription(value:unknown,min=30,max=4000,minWords=4){
  const s=String(value||'').trim().replace(/\s+/g,' '),w=words(s);
  return s.length>=min&&s.length<=max&&w.length>=minWords&&[...s].filter(c=>/\p{L}/u.test(c)).length>=8
-  &&!/[<>\\{}]/.test(s)&&!isFiller(s);
+  &&!/[<>\\{}]/.test(s)&&!isFiller(s)&&!obviousNoise(s);
 }
 export function validPhone(value:unknown){
  const s=String(value||'').trim(),digits=s.replace(/\D/g,'');
@@ -37,6 +59,7 @@ export function rutNormalized(value:unknown) {
  const cleaned = String(value ?? '').replace(/[.\s]/g,'').toUpperCase();
  if (!/^\d{7,8}-[0-9K]$/.test(cleaned)) return null;
  const [number,check] = cleaned.split('-');
+ if(/^(\d)\1+$/.test(number))return null;
  let sum=0, factor=2;
  for (let i=number.length-1;i>=0;i--) {
   sum += Number(number[i])*factor;
@@ -50,15 +73,15 @@ type RequestFields={nombre:string;correo:string;telefono:string;servicio:string;
 export function validateRequest(data:RequestFields,{serviceIds=SERVICE_IDS,validCommunes=null}:{serviceIds?:string[];validCommunes?:string[]|null}={}) {
  const e:Record<string,string>={};
  if (!validName(data.nombre)) e.nombre='Escribe nombre y apellido válidos.';
- if (!validEmail(data.correo)) e.correo='Ingresa un correo válido.';
+ if (!validQuoteEmail(data.correo)) e.correo='Ingresa un correo válido.';
  if (!validPhone(data.telefono)) e.telefono='Ingresa un teléfono válido de 8 a 15 dígitos.';
  if (!serviceIds.includes(data.servicio)) e.servicio='Selecciona un servicio válido.';
  if (typeof data.comuna!=='string'||!/[\p{L}]/u.test(data.comuna)||data.comuna.trim().length<2||data.comuna.trim().length>80||(validCommunes&&!validCommunes.includes(data.comuna.trim()))) e.comuna='Selecciona una comuna válida de Chile.';
  if (!validDescription(data.descripcion)) e.descripcion='Describe con claridad el trabajo, sin texto de relleno (mínimo 30 caracteres y 4 palabras).';
  if (data.acepta_datos !== true) e.acepta_datos='Debes aceptar el uso de tus datos para gestionar el contacto.';
  if (data.corporativo===true) {
-  if (!rutNormalized(data.rut_empresa)) e.rut_empresa='El RUT no supera la validación de dígito verificador.';
-  if (typeof data.razon_social!=='string'||data.razon_social.trim().length<3||data.razon_social.trim().length>200||![...data.razon_social].some(c=>/\p{L}/u.test(c))) e.razon_social='Ingresa una razón social con letras.';
+  if (!rutNormalized(data.rut_empresa)) e.rut_empresa='Revisa el RUT: dígito verificador o patrón repetitivo no admitido.';
+  if (!validCompany(data.razon_social)) e.razon_social='Ingresa una razón social válida, sin texto de relleno.';
  }
  if (data.orden_compra && String(data.orden_compra).length>100) e.orden_compra='Máximo 100 caracteres.';
  if (data.centro_costo && String(data.centro_costo).length>100) e.centro_costo='Máximo 100 caracteres.';
