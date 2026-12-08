@@ -1,0 +1,2 @@
+# Admisión controlada de Word
+Propuesta aislada: archivos .docx exclusivamente, sin macros ni objetos incrustados detectables, estructura ZIP OOXML y límites de tamaño/expansión. No es antivirus. Se conserva el flujo OTP y de recuperación. SQL amplía MIME conservando el resto de create_request_v4; no cambia los contactos históricos. Pendiente verificar CI, pruebas HTTP y archivos Word reales, configurar bucket privado y desplegar Edge antes de activar. ENABLE_QUOTE_DOCX ausente equivale a false; allowQuoteDocx sigue false. No se toca producción en este PR.

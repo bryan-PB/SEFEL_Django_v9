@@ -1,27 +1,30 @@
+import {makeZip,standardParts} from './docx-fixture.ts';
+import {DOCX_MIME} from '../_shared/docx.ts';
 import {createSubmitHandler} from '../submit-request/handler.ts';
 function equal(actual:unknown,expected:unknown,label=''){
  if(JSON.stringify(actual)!==JSON.stringify(expected))throw Error(label+' esperado '+JSON.stringify(expected)+'; obtenido '+JSON.stringify(actual));
 }
 const ID='99999999-9999-4999-8999-999999999999',PROOF='f'.repeat(64);
-function form(opts:{proof?:string;legacy?:boolean;description?:string;files?:number;token?:string;origin?:string;changedFile?:boolean;otpCode?:string}={}){
+function form(opts:{proof?:string;legacy?:boolean;description?:string;files?:number;token?:string;origin?:string;changedFile?:boolean;otpCode?:string;attachment?:File}={}){
  const fd=new FormData();
  for(const [k,v] of Object.entries({nombre:'Carolina Soto',correo:'carolina@ejemplo.test',telefono:'912345678',servicio:'estructuras',comuna:'Concepción',descripcion:opts.description||'Necesito inspección y mantención de una estructura de acero existente.',prioridad:'normal',acepta_datos:'true',acepta_correo:'true',turnstile_token:opts.token??'captcha-prueba'}))fd.set(k,v);
  if(!opts.legacy){fd.set('submission_id',ID);fd.set('submission_proof',opts.proof??PROOF);}
  if(opts.otpCode!==undefined){fd.set('email_challenge_id','33333333-3333-4333-8333-333333333333');fd.set('email_otp_code',opts.otpCode);}
- for(let i=0;i<(opts.files??1);i++)fd.append('archivos',new File(['%PDF-1.4\n'+(opts.changedFile?'B':'A')+' contenido de prueba '+i+'\n%%EOF'],'plano'+i+'.pdf',{type:'application/pdf'}));
+ if(opts.attachment)fd.append('archivos',opts.attachment);
+ else for(let i=0;i<(opts.files??1);i++)fd.append('archivos',new File(['%PDF-1.4\n'+(opts.changedFile?'B':'A')+' contenido de prueba '+i+'\n%%EOF'],'plano'+i+'.pdf',{type:'application/pdf'}));
  return new Request('https://api.sefel.test/functions/v1/submit-request',{method:'POST',headers:{origin:opts.origin??'https://bryan-pb.github.io'},body:fd});
 }
-function fixture(opts:{flag?:boolean;captcha?:string;failUpload?:number;failCleanup?:boolean;loseSaveResponse?:boolean;rateLimited?:boolean;lookupError?:boolean;race?:boolean;otp?:boolean;otpInvalid?:boolean;otpStatus?:string;missingOtpSecret?:boolean}={}){
+function fixture(opts:{flag?:boolean;captcha?:string;failUpload?:number;failCleanup?:boolean;loseSaveResponse?:boolean;rateLimited?:boolean;lookupError?:boolean;race?:boolean;otp?:boolean;otpInvalid?:boolean;otpStatus?:string;missingOtpSecret?:boolean;docx?:boolean}={}){
  // Solo entorno local de Deno; no se necesita ninguna clave real.
- const env={ACCESS_HASH_SECRET:'test-only-secret-with-more-than-thirty-two-characters',REQUIRE_TURNSTILE:'true',TURNSTILE_SECRET:'fake-turnstile',TURNSTILE_ALLOWED_HOSTNAMES:'bryan-pb.github.io',ALLOWED_ORIGINS:'https://bryan-pb.github.io',ENABLE_QUOTE_RECEIPTS:opts.flag===false?'false':'true',ENABLE_QUOTE_EMAIL_OTP:opts.otp?'true':'false',EMAIL_OTP_HASH_SECRET:opts.missingOtpSecret?'':'test-only-otp-secret-with-thirty-two-characters',SUPABASE_URL:'https://api.sefel.test',MAIL_DISPATCH_SECRET:'fake-mail'};
+ const env={ACCESS_HASH_SECRET:'test-only-secret-with-more-than-thirty-two-characters',REQUIRE_TURNSTILE:'true',TURNSTILE_SECRET:'fake-turnstile',TURNSTILE_ALLOWED_HOSTNAMES:'bryan-pb.github.io',ALLOWED_ORIGINS:'https://bryan-pb.github.io',ENABLE_QUOTE_RECEIPTS:opts.flag===false?'false':'true',ENABLE_QUOTE_EMAIL_OTP:opts.otp?'true':'false',ENABLE_QUOTE_DOCX:opts.docx?'true':'false',EMAIL_OTP_HASH_SECRET:opts.missingOtpSecret?'':'test-only-otp-secret-with-thirty-two-characters',SUPABASE_URL:'https://api.sefel.test',MAIL_DISPATCH_SECRET:'fake-mail'};
  for(const [k,v] of Object.entries(env))Deno.env.set(k,v);
  const files=new Set<string>(),receipts=new Map<string,{hash:string;response:{id:string;folio:number};paths:string[]}>();
- const stats={uploads:0,removes:0,saves:0,notifications:0,mail:0,quota:0,lookups:0,prechecks:0,verifiedSaves:0};
+ const stats={uploads:0,removes:0,saves:0,notifications:0,mail:0,quota:0,lookups:0,prechecks:0,verifiedSaves:0,mime:''};
  let lost=false;let release!:()=>void;const gate=new Promise<void>(r=>release=r);
  const admin={
   from:(_name:string)=>({select:(_cols:string)=>({eq:async()=>({data:[{id:'estructuras'}],error:null})})}),
   storage:{from:(_bucket:string)=>({
-   upload:async(path:string)=>{stats.uploads++;files.add(path);if(stats.uploads===opts.failUpload)throw Error('respuesta de carga perdida');return {error:null};},
+   upload:async(path:string,_file:File,options:{contentType:string})=>{stats.mime=options.contentType;stats.uploads++;files.add(path);if(stats.uploads===opts.failUpload)throw Error('respuesta de carga perdida');return {error:null};},
    remove:async(paths:string[])=>{stats.removes++;if(opts.failCleanup)throw Error('storage inaccesible');for(const p of paths)files.delete(p);return {error:null};}
   })},
   rpc:async(name:string,args:any)=>{
@@ -130,4 +133,18 @@ Deno.test('OTP HTTP: rechazo definitivo tras carga limpia archivos sin crear cot
   const x=fixture({otp:true,otpStatus:status});equal((await x.handler(form({otpCode:'123456'}))).status,status==='invalid'?422:429);
   equal(x.stats.saves,0);equal(x.files.size,0);equal(x.stats.removes,1);
  }
+});
+
+Deno.test('DOCX HTTP: bandera apagada o archivo falso no llegan a Storage',async()=>{
+ const valid=new File([await makeZip(standardParts,true)],'informe.docx',{type:DOCX_MIME});
+ const x=fixture();equal((await x.handler(form({attachment:valid}))).status,422);equal(x.stats.uploads,0);
+ const y=fixture({docx:true});const fake=new File(['%PDF-1.4 archivo falso %%EOF'],'informe.docx',{type:DOCX_MIME});
+ equal((await y.handler(form({attachment:fake}))).status,422);equal(y.stats.uploads,0);
+});
+Deno.test('DOCX HTTP: Word comprimido conserva OTP y recupera folio sin otra carga',async()=>{
+ const x=fixture({docx:true,otp:true});const file=new File([await makeZip(standardParts,true)],'informe.docx',{type:DOCX_MIME});
+ equal((await x.handler(form({attachment:file,otpCode:'123456'}))).status,201);
+ equal(x.stats.mime,DOCX_MIME);equal(x.stats.verifiedSaves,1);equal(x.stats.uploads,1);
+ equal(x.receipts.get(ID)?.paths[0].endsWith('.docx'),true);
+ equal((await x.handler(form({attachment:file}))).status,200);equal(x.stats.uploads,1);
 });

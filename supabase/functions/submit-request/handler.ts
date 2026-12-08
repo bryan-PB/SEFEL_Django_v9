@@ -1,4 +1,5 @@
 import {checkEmailOtpSecret,hashEmail,hashCode,validChallengeId,validEmailCode} from '../_shared/email-otp.ts';
+import {DOCX_MIME,validDocxArchive} from '../_shared/docx.ts';
 import {fileManifestWithDigests} from '../_shared/file-manifest.ts';
 import {COMUNAS} from '../_shared/comunas.ts';
 import {parseHostnames,isValidTurnstileResult} from '../_shared/turnstile.ts';
@@ -52,11 +53,15 @@ export function createSubmitHandler(deps:{createAdmin:()=>any;fetcher:typeof fet
    total+=file.size;
    if(file.size===0||file.size>MAX_FILE) return json({error:`${safeName(file.name)}: máximo 10 MB por archivo.`},422,cors);
    if(total>MAX_TOTAL) return json({error:'Máximo 18 MB sumando todos los archivos.'},422,cors);
-   const mime=sniffMime(new Uint8Array(await file.slice(0,16).arrayBuffer()));
+   const isDocx=/\.docx$/i.test(file.name);
+   const allowDocx=Deno.env.get('ENABLE_QUOTE_DOCX')==='true';
+   if(isDocx&&(!allowDocx||!await validDocxArchive(new Uint8Array(await file.arrayBuffer()))))
+    return json({error:'El documento Word no está habilitado o tiene una estructura no admitida.'},422,cors);
+   const mime=isDocx?DOCX_MIME:sniffMime(new Uint8Array(await file.slice(0,16).arrayBuffer()));
    if(!mime) return json({error:`${safeName(file.name)}: solo JPG, PNG o PDF reales.`},422,cors);
-   const extOK=(mime==='image/jpeg'&&/\.jpe?g$/i.test(file.name))||(mime==='image/png'&&/\.png$/i.test(file.name))||(mime==='application/pdf'&&/\.pdf$/i.test(file.name));
+   const extOK=(mime==='image/jpeg'&&/\.jpe?g$/i.test(file.name))||(mime==='image/png'&&/\.png$/i.test(file.name))||(mime==='application/pdf'&&/\.pdf$/i.test(file.name))||(mime===DOCX_MIME&&isDocx);
    const tail=new Uint8Array(await file.slice(Math.max(0,file.size-1024)).arrayBuffer());
-   if(!extOK||!plausibleFileStructure(mime,new Uint8Array(await file.slice(0,32).arrayBuffer()),tail,file.size)) return json({error:`${safeName(file.name)}: archivo inválido o incompleto.`},422,cors);
+   if(!extOK||(mime!==DOCX_MIME&&!plausibleFileStructure(mime,new Uint8Array(await file.slice(0,32).arrayBuffer()),tail,file.size))) return json({error:`${safeName(file.name)}: archivo inválido o incompleto.`},422,cors);
    pending.push({file,mime});
   }
   // Ninguna cotización se registra si Turnstile no está configurado y verificado.
@@ -124,7 +129,7 @@ export function createSubmitHandler(deps:{createAdmin:()=>any;fetcher:typeof fet
   }
   const attached=[];
   for(const {file,mime} of pending){
-   const ext=mime==='image/jpeg'?'jpg':mime==='image/png'?'png':'pdf';
+   const ext=mime==='image/jpeg'?'jpg':mime==='image/png'?'png':mime===DOCX_MIME?'docx':'pdf';
    const path=`solicitudes/${id}/${crypto.randomUUID()}.${ext}`;
    // Registrar antes de subir: Storage puede guardar y perder su respuesta.
    storagePaths.push(path);
