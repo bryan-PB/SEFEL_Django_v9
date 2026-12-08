@@ -50,9 +50,9 @@ Deno.serve(async(req:Request)=>{
  let sent=0,failed=0;
  for(const item of items){
  try{
- const {data:request,error:re}=await sup.from('solicitud').select('folio,comuna,prioridad,urgente,servicio:servicio_id(nombre),cliente:cliente_id(nombre)').eq('id',item.solicitud_id).single();if(re)throw re;
+ const {data:request,error:re}=await sup.from('solicitud').select('folio,comuna,prioridad,urgente,contacto_nombre,servicio:servicio_id(nombre),cliente:cliente_id(nombre)').eq('id',item.solicitud_id).single();if(re)throw re;
  const folio='SEF-'+String(request.folio).padStart(6,'0');
- const name=request.cliente?.nombre||'cliente',service=request.servicio?.nombre||'Servicio';
+ const name=request.contacto_nombre||request.cliente?.nombre||'cliente',service=request.servicio?.nombre||'Servicio';
  const {subject,text,html}=renderNotification({tipo:item.tipo,folio,nombre:name,servicio:service,comuna:request.comuna,prioridad:request.prioridad,urgente:request.urgente});
  const messageId=await send(bearer,item.destinatario,subject,text,html);
  const {error:ue}=await sup.from('notificacion').update({estado:'enviada',enviada_en:new Date().toISOString(),actualizado_en:new Date().toISOString(),respuesta:'Gmail id '+messageId}).eq('id',item.id);if(ue)throw ue;sent++;
