@@ -180,3 +180,16 @@ test('rechazo de OTP preserva adjuntos y permite corregir el código',async()=>{
  assert.equal(calls.show,0);assert.equal(calls.reset,0);assert.equal($('req-files').files[0],file);assert.ok(context.quoteEmailChallenge);
  assert.equal($('request-form').inert,false);assert.match(calls.msg[0][0],/No se confirmó el código/);
 });
+
+test('activación del OTP desde el servidor conserva datos aunque la configuración pública siga desactivada',async()=>{
+ const {context,pending,calls,$,submit}=harness();
+ const attachment={name:'plano.pdf'};$('req-files').files=[attachment];
+ const task=submit();await Promise.resolve();
+ pending.reject(Object.assign(new Error('Código obligatorio'),{fields:{email_otp_code:'Verifica tu código de seis dígitos.'}}));
+ await task;
+ assert.equal(context.cfg.quoteEmailVerification,true);
+ assert.equal(calls.show,0);assert.equal(calls.reset,0);assert.equal($('req-files').files[0],attachment);
+ assert.equal($('request-submit').textContent,'Solicitar código');
+ assert.equal($('request-form').inert,false);assert.equal(context.turnstileToken,'');
+ assert.match(calls.msg[0][0],/Ahora es necesario verificar tu correo/);
+});
