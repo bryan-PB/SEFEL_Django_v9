@@ -9,8 +9,8 @@ window.SEFEL_CONFIG = {
   turnstileSiteKey: '',
   // NO activar hasta instalar RPC privadas, desplegar Edge Functions y probar Gmail en staging.
   quoteEmailVerification: false,
-  // Solo activar tras instalar el SQL y Edge Functions de comprobantes en staging.
-  quoteReceiptRecovery: false,
+  // SQL y Edge v13 instalados; configuración del servidor confirmada por el propietario.
+  quoteReceiptRecovery: true,
   // Activar únicamente después de actualizar función SQL y bucket privado de Supabase.
   allowQuoteDocx: false
 };
