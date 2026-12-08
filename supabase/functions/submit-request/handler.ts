@@ -3,7 +3,7 @@ import {DOCX_MIME,validDocxArchive} from '../_shared/docx.ts';
 import {fileManifestWithDigests} from '../_shared/file-manifest.ts';
 import {COMUNAS} from '../_shared/comunas.ts';
 import {parseHostnames,isValidTurnstileResult} from '../_shared/turnstile.ts';
-import {json,getCors,isAllowedOrigin,validateRequest,rutNormalized,sniffMime,plausibleFileStructure,MAX_FILE,MAX_TOTAL,keyedHash,safeName} from '../_shared/core.ts';
+import {json,getCors,isAllowedOrigin,validateRequest,rutNormalized,normalizePhone,sniffMime,plausibleFileStructure,MAX_FILE,MAX_TOTAL,keyedHash,safeName} from '../_shared/core.ts';
 
 // Las dependencias administrativas se inyectan desde el entrypoint, nunca desde HTTP.
 export function createSubmitHandler(deps:{createAdmin:()=>any;fetcher:typeof fetch}){
@@ -138,7 +138,7 @@ export function createSubmitHandler(deps:{createAdmin:()=>any;fetcher:typeof fet
    attached.push({nombre_original:safeName(file.name),ruta_storage:path,tipo_mime:mime,tamano_bytes:file.size});
   }
   const args={
-   p_id:id,p_nombre:data.nombre,p_correo:data.correo,p_telefono:data.telefono,
+   p_id:id,p_nombre:data.nombre,p_correo:data.correo,p_telefono:normalizePhone(data.telefono),
    p_empresa_rut:data.corporativo?rutNormalized(data.rut_empresa):null,
    p_razon_social:data.corporativo?data.razon_social.trim():null,p_acepta_correo:data.acepta_correo,
    p_servicio:data.servicio,p_comuna:data.comuna,p_descripcion:data.descripcion,p_urgente:data.urgente,

@@ -268,7 +268,7 @@
  }
  function getFormValues(){const f=$('request-form');return {
   nombre:f.elements.nombre.value.trim(),correo:f.elements.correo.value.trim().toLowerCase(),correo_confirmacion:f.elements.correo_confirmacion.value.trim().toLowerCase(),
-  telefono:f.elements.telefono.value.trim(),servicio:f.elements.servicio.value,
+  telefono:V.normalizePhone(f.elements.telefono.value)||f.elements.telefono.value.trim(),servicio:f.elements.servicio.value,
   region:f.elements.region.value,comuna:f.elements.comuna.value.trim(),descripcion:f.elements.descripcion.value.trim(),
   prioridad:$('req-priority').value,
   corporativo:$('req-corporate').checked,rut_empresa:$('req-rut').value.trim(),razon_social:$('req-company').value.trim(),
@@ -816,6 +816,17 @@
  }
  // Los datos originales de cada solicitud prevalecen sobre el contacto compartido.
  // Solicitudes previas a la migración siguen usando su relación cliente.
+ function renderContactPhone(raw){
+  if(!raw)return '—';
+  const formatted=V.formatPhone(raw);
+  return escapeHtml(formatted||raw)+(formatted?'':' <span class="tag-invalid">Teléfono inválido · revisar</span>');
+ }
+ function renderContactRut(raw){
+  if(!raw)return '—';
+  if(!rutOk(raw))return escapeHtml(raw)+' <span class="tag-invalid">RUT inválido · revisar</span>';
+  const [digits,dv]=String(raw).replace(/[.\s]/g,'').toUpperCase().split('-');
+  return escapeHtml(digits.replace(/\B(?=(\d{3})+(?!\d))/g,'.')+'-'+dv);
+ }
  function withRequestContactSnapshot(request){
   const client=request.cliente;
   if(!request.contacto_origen&&!request.contacto_nombre)return request;
@@ -887,7 +898,7 @@
   }
   if(currentEpoch!==staffAccessEpoch||!logged||staffRole==='cliente')return;
   const html=`<div class="admin-toolbar"><div><h3>Detalle ${folio(r.folio)}</h3><p class="muted">Registrada el ${fdate(r.creado_en)}.</p></div><button class="btn btn-secondary small" type="button" id="detail-close">Cerrar detalle</button></div>
-   ${r.contacto_origen==='historico'?'<p class="field-help">Contacto histórico: copia de los datos disponibles al migrar; puede no coincidir con el formulario original.</p>':''}<div class="request-details-grid"><p><strong>Cliente</strong>${escapeHtml(r.cliente?.nombre||'—')}</p><p><strong>Correo</strong>${escapeHtml(r.cliente?.correo||'—')}</p><p><strong>Teléfono</strong>${escapeHtml(r.cliente?.telefono||'—')}</p><p><strong>Empresa</strong>${escapeHtml(r.cliente?.empresa?.razon_social||'Particular')} ${escapeHtml(r.cliente?.empresa?.rut_empresa||'')}</p><p><strong>Servicio</strong>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||'—')}</p><p><strong>Comuna</strong>${escapeHtml(r.comuna)}</p><p><strong>Prioridad</strong>${escapeHtml(priorityLabels[r.prioridad]||(r.urgente?'Urgente':'Normal'))}</p><p><strong>Estado actual</strong>${stateLabels[r.estado]}</p><p><strong>Orden de compra</strong>${escapeHtml(r.orden_compra||'—')}</p><p><strong>Centro de costo</strong>${escapeHtml(r.centro_costo||'—')}</p></div>
+   ${r.contacto_origen==='historico'?'<p class="field-help">Contacto histórico: copia de los datos disponibles al migrar; puede no coincidir con el formulario original.</p>':''}<div class="request-details-grid"><p><strong>Cliente</strong>${escapeHtml(r.cliente?.nombre||'—')}</p><p><strong>Correo</strong>${escapeHtml(r.cliente?.correo||'—')}</p><p><strong>Teléfono</strong>${renderContactPhone(r.cliente?.telefono)}</p><p><strong>Empresa</strong>${escapeHtml(r.cliente?.empresa?.razon_social||'Particular')}</p><p><strong>RUT de empresa</strong>${renderContactRut(r.cliente?.empresa?.rut_empresa)}</p><p><strong>Servicio</strong>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||'—')}</p><p><strong>Comuna</strong>${escapeHtml(r.comuna)}</p><p><strong>Prioridad</strong>${escapeHtml(priorityLabels[r.prioridad]||(r.urgente?'Urgente':'Normal'))}</p><p><strong>Estado actual</strong>${stateLabels[r.estado]}</p><p><strong>Orden de compra</strong>${escapeHtml(r.orden_compra||'—')}</p><p><strong>Centro de costo</strong>${escapeHtml(r.centro_costo||'—')}</p></div>
    <div class="detail-section"><h4>Descripción</h4><p>${escapeHtml(r.descripcion)}</p></div>
    <div class="detail-section"><h4>Adjuntos (${attachments.length})</h4>${attachments.map((a,index)=>`<div class="folder-document"><span>📎 ${escapeHtml(a.nombre_original||'Documento')}</span>${demo?'<span class="muted">Archivo de demostración</span>':`<button type="button" class="btn btn-secondary small" data-download-attachment="${index}">Descargar</button>`}</div>`).join('')||'<p class="muted">Sin adjuntos.</p>'}</div>
    <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha de emisión (automática)</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||fechaIngresoChile(r.creado_en))}" disabled aria-describedby="detail-issued-help"><span id="detail-issued-help" class="field-help">Se fija el día de recepción y no puede modificarse.</span></div><div class="field"><label for="detail-expiry">Fecha de vencimiento (editable)</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" min="${escapeHtml(r.emitida_en||fechaIngresoChile(r.creado_en))}" ${canWrite?'':'disabled'}></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteRequest?'<button id="detail-delete-request" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar solicitud</button>':''}</div>
@@ -1514,6 +1525,16 @@
   all('[data-service]').forEach(b=>b.addEventListener('click',()=>{$('req-service').value=b.dataset.service;showView('cotizar');}));
   $('mobile-menu').addEventListener('click',()=>{const o=$('navigation').classList.toggle('open');$('mobile-menu').setAttribute('aria-expanded',String(o));});
   $('req-corporate').addEventListener('change',e=>{$('corporate-fields').hidden=!e.target.checked;});
+  const phoneInput=$('req-phone');
+  const checkPhoneField=(format=false)=>{
+   const error=V.phone(phoneInput.value);
+   phoneInput.setAttribute('aria-invalid',String(Boolean(error)));
+   const target=document.querySelector('[data-error="telefono"]');
+   if(target)target.textContent=error||'';
+   if(format&&!error)phoneInput.value=V.formatPhone(phoneInput.value,false);
+  };
+  phoneInput.addEventListener('blur',()=>checkPhoneField(true));
+  phoneInput.addEventListener('input',()=>{if(phoneInput.getAttribute('aria-invalid')==='true')checkPhoneField();});
   $('req-files').addEventListener('change',renderSelectedFiles);
   $('request-form').addEventListener('submit',handleSubmit);
   $('req-email').addEventListener('input',()=>{
