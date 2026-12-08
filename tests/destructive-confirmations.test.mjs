@@ -129,7 +129,7 @@ test('Los botones destructivos únicamente se muestran a administradores',()=>{
 test('Proyectos, desactivaciones y limpieza demo usan cuadros propios con doble confirmación',()=>{
  assert.match(app,/await confirmDestructiveAction\('el proyecto',p\.nombre,p\.nombre/);
  assert.match(app,/await confirmDestructiveAction\('el servicio',x\.nombre,x\.nombre/);
- assert.match(app,/await confirmDestructiveAction\('el acceso del operador',u\.nombre,u\.correo/);
+ assert.match(app,/await confirmDestructiveAction\('la cuenta de '\+kind,name,record\.correo/);
  assert.match(app,/await confirmDestructiveAction\('los datos de demostración','local','BORRAR DEMO'/);
 });
 
