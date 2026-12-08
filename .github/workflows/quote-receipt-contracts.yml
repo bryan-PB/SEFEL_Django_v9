@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'docs/sql/recuperacion_cotizacion_aislada.sql'
+      - 'docs/sql/otp_cotizaciones_aislado.sql'
+      - 'supabase/functions/tests/email-otp.test.ts'
       - 'tests/sql/**'
       - 'supabase/functions/submit-request/**'
       - 'supabase/functions/_shared/**'
@@ -47,8 +49,13 @@ jobs:
         run: bash tests/sql/receipt-concurrency.sh
       - name: Verificar permisos y recuperación
         run: psql -v ON_ERROR_STOP=1 -f tests/sql/receipt-contracts.sql
+      - name: Instalar y verificar OTP aislado
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/sql/otp_cotizaciones_aislado.sql
+          psql -v ON_ERROR_STOP=1 -f docs/sql/otp_cotizaciones_aislado.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/otp-contracts.sql
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
       - name: Verificar contrato Edge y huella de archivos
-        run: deno test --allow-read --allow-env supabase/functions/tests/receipt-manifest.test.ts supabase/functions/tests/submit-request-http.test.ts
+        run: deno test --allow-read --allow-env supabase/functions/tests/receipt-manifest.test.ts supabase/functions/tests/submit-request-http.test.ts supabase/functions/tests/email-otp.test.ts
