@@ -116,3 +116,38 @@ test('Los controles para recuperar o cambiar la clave están disponibles',()=>{
  assert.doesNotMatch(app,/staffRole!=='operador'&&!passwordRecovery/);
  assert.match(app,/Una sesión normal no debe abrir el formulario de invitación\.[\s\S]*?passwordFlow=null;/);
 });
+
+test('Cliente autenticado puede abrir y cancelar el formulario de cambio',()=>{
+ const {$}=roleHarness('cliente','change');
+ assert.equal($('operator-password-panel').hidden,false);
+ assert.equal($('account-password-cancel').hidden,false);
+ assert.equal($('account-password-title').textContent,'Cambiar contraseña');
+ assert.equal(roleHarness('cliente',null).$('operator-password-panel').hidden,true);
+});
+test('Cliente puede recuperar la contraseña desde un enlace',()=>{
+ const {$}=roleHarness('cliente','recovery');
+ assert.equal($('operator-password-panel').hidden,false);
+ assert.equal($('account-password-title').textContent,'Restablecer contraseña');
+ assert.equal(roleHarness('cliente','recovery',false).$('operator-password-panel').hidden,true);
+});
+function panelAncestors(source,id){
+ const stack=[];
+ for(const match of source.matchAll(/<\/?(?:div|section|form)\b[^>]*>/gi)){
+  const tag=match[0],closing=tag.startsWith('</'),name=tag.match(/^<\/?(\w+)/)[1].toLowerCase();
+  if(closing){const i=stack.map(x=>x.name).lastIndexOf(name);if(i>=0)stack.splice(i);continue;}
+  const found=tag.match(/\bid="([^"]+)"/)?.[1];
+  if(found===id)return stack.map(x=>x.id).filter(Boolean);
+  stack.push({name,id:found});
+ }
+ throw Error('Panel ausente: '+id);
+}
+test('El formulario de contraseña no está dentro de un panel restringido en ninguna plantilla',()=>{
+ for(const source of [html,read('core/templates/core/index.html')]){
+  const parents=panelAncestors(source,'operator-password-panel');
+  assert.ok(parents.includes('view-admin'),'El formulario pertenece a la vista de cuenta');
+  for(const id of ['admin-block','client-block','login-block','client-register-block'])assert.ok(!parents.includes(id),'Contenedor oculto: '+id);
+  for(const id of ['operator-password-panel','operator-password-form','account-password-title','account-password-description','operator-new-password','operator-confirm-password','account-password-submit','account-password-cancel','operator-password-feedback']){
+   assert.equal([...source.matchAll(new RegExp('id="'+id+'"','g'))].length,1,'Control único: '+id);
+  }
+ }
+});
