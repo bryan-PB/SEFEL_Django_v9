@@ -7,6 +7,8 @@ on:
       - 'supabase/functions/tests/email-otp.test.ts'
       - 'tests/sql/**'
       - 'supabase/functions/submit-request/**'
+      - 'supabase/functions/quote-email-challenge/**'
+      - 'supabase/functions/tests/email-challenge-http.test.ts'
       - 'supabase/functions/_shared/**'
       - 'supabase/functions/tests/receipt-manifest.test.ts'
       - 'supabase/functions/tests/submit-request-http.test.ts'
@@ -58,4 +60,4 @@ jobs:
         with:
           deno-version: v2.x
       - name: Verificar contrato Edge y huella de archivos
-        run: deno test --allow-read --allow-env supabase/functions/tests/receipt-manifest.test.ts supabase/functions/tests/submit-request-http.test.ts supabase/functions/tests/email-otp.test.ts
+        run: deno test --allow-read --allow-env supabase/functions/tests/receipt-manifest.test.ts supabase/functions/tests/submit-request-http.test.ts supabase/functions/tests/email-otp.test.ts supabase/functions/tests/email-challenge-http.test.ts

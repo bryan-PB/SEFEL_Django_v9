@@ -3,19 +3,20 @@ function equal(actual:unknown,expected:unknown,label=''){
  if(JSON.stringify(actual)!==JSON.stringify(expected))throw Error(label+' esperado '+JSON.stringify(expected)+'; obtenido '+JSON.stringify(actual));
 }
 const ID='99999999-9999-4999-8999-999999999999',PROOF='f'.repeat(64);
-function form(opts:{proof?:string;legacy?:boolean;description?:string;files?:number;token?:string;origin?:string;changedFile?:boolean}={}){
+function form(opts:{proof?:string;legacy?:boolean;description?:string;files?:number;token?:string;origin?:string;changedFile?:boolean;otpCode?:string}={}){
  const fd=new FormData();
  for(const [k,v] of Object.entries({nombre:'Carolina Soto',correo:'carolina@ejemplo.test',telefono:'912345678',servicio:'estructuras',comuna:'Concepción',descripcion:opts.description||'Necesito inspección y mantención de una estructura de acero existente.',prioridad:'normal',acepta_datos:'true',acepta_correo:'true',turnstile_token:opts.token??'captcha-prueba'}))fd.set(k,v);
  if(!opts.legacy){fd.set('submission_id',ID);fd.set('submission_proof',opts.proof??PROOF);}
+ if(opts.otpCode!==undefined){fd.set('email_challenge_id','33333333-3333-4333-8333-333333333333');fd.set('email_otp_code',opts.otpCode);}
  for(let i=0;i<(opts.files??1);i++)fd.append('archivos',new File(['%PDF-1.4\n'+(opts.changedFile?'B':'A')+' contenido de prueba '+i+'\n%%EOF'],'plano'+i+'.pdf',{type:'application/pdf'}));
  return new Request('https://api.sefel.test/functions/v1/submit-request',{method:'POST',headers:{origin:opts.origin??'https://bryan-pb.github.io'},body:fd});
 }
-function fixture(opts:{flag?:boolean;captcha?:string;failUpload?:number;failCleanup?:boolean;loseSaveResponse?:boolean;rateLimited?:boolean;lookupError?:boolean;race?:boolean}={}){
+function fixture(opts:{flag?:boolean;captcha?:string;failUpload?:number;failCleanup?:boolean;loseSaveResponse?:boolean;rateLimited?:boolean;lookupError?:boolean;race?:boolean;otp?:boolean;otpInvalid?:boolean;otpStatus?:string;missingOtpSecret?:boolean}={}){
  // Solo entorno local de Deno; no se necesita ninguna clave real.
- const env={ACCESS_HASH_SECRET:'test-only-secret-with-more-than-thirty-two-characters',REQUIRE_TURNSTILE:'true',TURNSTILE_SECRET:'fake-turnstile',TURNSTILE_ALLOWED_HOSTNAMES:'bryan-pb.github.io',ALLOWED_ORIGINS:'https://bryan-pb.github.io',ENABLE_QUOTE_RECEIPTS:opts.flag===false?'false':'true',SUPABASE_URL:'https://api.sefel.test',MAIL_DISPATCH_SECRET:'fake-mail'};
+ const env={ACCESS_HASH_SECRET:'test-only-secret-with-more-than-thirty-two-characters',REQUIRE_TURNSTILE:'true',TURNSTILE_SECRET:'fake-turnstile',TURNSTILE_ALLOWED_HOSTNAMES:'bryan-pb.github.io',ALLOWED_ORIGINS:'https://bryan-pb.github.io',ENABLE_QUOTE_RECEIPTS:opts.flag===false?'false':'true',ENABLE_QUOTE_EMAIL_OTP:opts.otp?'true':'false',EMAIL_OTP_HASH_SECRET:opts.missingOtpSecret?'':'test-only-otp-secret-with-thirty-two-characters',SUPABASE_URL:'https://api.sefel.test',MAIL_DISPATCH_SECRET:'fake-mail'};
  for(const [k,v] of Object.entries(env))Deno.env.set(k,v);
  const files=new Set<string>(),receipts=new Map<string,{hash:string;response:{id:string;folio:number};paths:string[]}>();
- const stats={uploads:0,removes:0,saves:0,notifications:0,mail:0,quota:0,lookups:0};
+ const stats={uploads:0,removes:0,saves:0,notifications:0,mail:0,quota:0,lookups:0,prechecks:0,verifiedSaves:0};
  let lost=false;let release!:()=>void;const gate=new Promise<void>(r=>release=r);
  const admin={
   from:(_name:string)=>({select:(_cols:string)=>({eq:async()=>({data:[{id:'estructuras'}],error:null})})}),
@@ -32,7 +33,13 @@ function fixture(opts:{flag?:boolean;captcha?:string;failUpload?:number;failClea
     return {data:found?.hash===args.p_proof_hash?found?.response:null,error:null};
    }
    if(name==='check_and_record_submission'){stats.quota++;return {data:!opts.rateLimited,error:null};}
-   if(name==='create_request_v5'||name==='sefel_quote_request_once'){
+   if(name==='sefel_quote_email_precheck'){stats.prechecks++;return {data:opts.otpInvalid?'invalid':'valid',error:null};}
+   if(name==='sefel_quote_request_verified_once'){
+    stats.verifiedSaves++;
+    if(opts.otpStatus)return {data:{verification_status:opts.otpStatus},error:null};
+    stats.quota++;
+   }
+   if(name==='create_request_v5'||name==='sefel_quote_request_once'||name==='sefel_quote_request_verified_once'){
     const found=receipts.get(args.p_id);
     if(found){
      if(found.hash!==args.p_proof_hash)return {data:null,error:{code:'42501',message:'Comprobante incorrecto'}};
@@ -101,4 +108,26 @@ Deno.test('HTTP: límites, comprobante malformado y fallo de lookup no suben arc
 Deno.test('HTTP: clientes antiguos y bandera apagada mantienen creación tradicional',async()=>{
  const x=fixture();equal((await x.handler(form({legacy:true}))).status,201);equal(x.stats.lookups,0);
  const y=fixture({flag:false});equal((await y.handler(form())).status,201);equal(y.stats.lookups,0);
+});
+
+Deno.test('OTP HTTP: falta código o código inválido no llega a Storage ni consume cuota',async()=>{
+ const x=fixture({otp:true,otpInvalid:true});
+ equal((await x.handler(form())).status,422);equal((await x.handler(form({otpCode:'123456'}))).status,422);
+ equal(x.stats.prechecks,1);equal(x.stats.uploads,0);equal(x.stats.quota,0);equal(x.stats.saves,0);
+});
+Deno.test('OTP HTTP: código válido registra con RPC atómica y recupera folio sin otro código',async()=>{
+ const x=fixture({otp:true});const a=await x.handler(form({otpCode:'123456'}));equal(a.status,201);
+ const b=await x.handler(form());equal(b.status,200);equal((await b.json()).folio,(await a.json()).folio);
+ equal(x.stats.verifiedSaves,1);equal(x.stats.prechecks,1);equal(x.stats.quota,1);equal(x.stats.uploads,1);
+});
+Deno.test('OTP HTTP: configuración incompleta o cliente antiguo no evita verificación',async()=>{
+ const x=fixture({otp:true,flag:false});equal((await x.handler(form({otpCode:'123456'}))).status,503);equal(x.stats.saves,0);
+ const y=fixture({otp:true,missingOtpSecret:true});equal((await y.handler(form({otpCode:'123456'}))).status,503);
+ const z=fixture({otp:true});equal((await z.handler(form({legacy:true,otpCode:'123456'}))).status,422);equal(z.stats.uploads,0);
+});
+Deno.test('OTP HTTP: rechazo definitivo tras carga limpia archivos sin crear cotización',async()=>{
+ for(const status of ['invalid','rate_limited']){
+  const x=fixture({otp:true,otpStatus:status});equal((await x.handler(form({otpCode:'123456'}))).status,status==='invalid'?422:429);
+  equal(x.stats.saves,0);equal(x.files.size,0);equal(x.stats.removes,1);
+ }
 });
