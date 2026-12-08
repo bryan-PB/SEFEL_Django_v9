@@ -148,3 +148,11 @@ Deno.test('DOCX HTTP: Word comprimido conserva OTP y recupera folio sin otra car
  equal(x.receipts.get(ID)?.paths[0].endsWith('.docx'),true);
  equal((await x.handler(form({attachment:file}))).status,200);equal(x.stats.uploads,1);
 });
+
+Deno.test('Teléfono demasiado largo se rechaza antes de guardar o subir archivos',async()=>{
+ const x=fixture();
+ const request=form();
+ const data=await request.formData();data.set('telefono','+56254215263212');
+ const r=await x.handler(new Request(request.url,{method:'POST',headers:{origin:request.headers.get('origin')||'https://bryan-pb.github.io'},body:data}));
+ equal(r.status,422);const body=await r.json();equal(Boolean(body.fields?.telefono),true);equal(x.stats.saves,0);equal(x.stats.uploads,0);
+});

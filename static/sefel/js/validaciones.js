@@ -51,14 +51,20 @@ function fakeQuoteEmail(value){const [local,domain]=String(value??'').trim().toL
   };
   const quoteEmail = raw => email(raw)||(fakeQuoteEmail(raw)?'Revisa el correo: parece contener datos de relleno.':null);
   const confirmEmail = (first,second) => t(first).toLowerCase()===t(second).toLowerCase() ? null : 'Los dos correos deben coincidir.';
-  const phone = raw => {
-    const s=t(raw), compact=s.replace(/[\s()\-]/g,'');
-    if(!/^\+?\d+$/.test(compact)) return 'Usa solo números, espacios, guiones y el prefijo +56.';
+  const normalizePhone = raw => {
+    const compact=String(raw??'').trim().replace(/[\s()\-]/g,'');
+    if(!/^\+?\d+$/.test(compact))return null;
     const national=compact.startsWith('+56')?compact.slice(3):compact.startsWith('56')&&compact.length===11?compact.slice(2):compact;
-    if(!/^[2-9]\d{8}$/.test(national) || /(\d)\1{7,}/.test(national) ||
-       ['123456789','987654321','000000000'].includes(national))
-      return 'Ingresa un teléfono chileno válido de 9 dígitos, con +56 opcional.';
-    return null;
+    if(!/^[2-9]\d{8}$/.test(national)||/(\d)\1{7,}/.test(national)||national==='987654321')return null;
+    return '+56'+national;
+  };
+  const phone = raw => normalizePhone(raw)?null:'Ingresa un teléfono chileno de 9 dígitos nacionales (fijo o móvil), sin secuencias repetitivas. Puedes pegar el número con +56.';
+  const formatPhone = (raw,includeCountry=true) => {
+    const canonical=normalizePhone(raw);
+    if(!canonical)return null;
+    const national=canonical.slice(3);
+    const formatted=/^[29]/.test(national)?national.slice(0,1)+' '+national.slice(1,5)+' '+national.slice(5):national.slice(0,2)+' '+national.slice(2,5)+' '+national.slice(5);
+    return (includeCountry?'+56 ':'')+formatted;
   };
   const title = (raw,type='proyecto') => {
     const s=t(raw), max=type==='servicio'?70:160, min=type==='servicio'?4:5;
@@ -181,6 +187,6 @@ function fakeQuoteEmail(value){const [local,domain]=String(value??'').trim().toL
     }
     return null;
   }
-  root.SEFEL_VALIDATORS={t,letters,name,clientName,email,quoteEmail,confirmEmail,phone,title,company,description,service,lowQuality,projectDuplicate,verifyFile};
+  root.SEFEL_VALIDATORS={t,letters,name,clientName,email,quoteEmail,confirmEmail,phone,normalizePhone,formatPhone,title,company,description,service,lowQuality,projectDuplicate,verifyFile};
   if(typeof module==='object'&&module.exports)module.exports=root.SEFEL_VALIDATORS;
 })(typeof window!=='undefined'?window:globalThis);

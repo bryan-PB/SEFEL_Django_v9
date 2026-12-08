@@ -51,10 +51,14 @@ export function validDescription(value:unknown,min=30,max=4000,minWords=4){
  return s.length>=min&&s.length<=max&&w.length>=minWords&&[...s].filter(c=>/\p{L}/u.test(c)).length>=8
   &&!/[<>\\{}]/.test(s)&&!isFiller(s)&&!obviousNoise(s);
 }
-export function validPhone(value:unknown){
- const s=String(value||'').trim(),digits=s.replace(/\D/g,'');
- return /^\+?[0-9 ()\-]+$/.test(s)&&digits.length>=8&&digits.length<=15&&!/^(\d)\1+$/.test(digits);
+export function normalizePhone(raw:unknown):string|null {
+    const compact=String(raw??'').trim().replace(/[\s()\-]/g,'');
+    if(!/^\+?\d+$/.test(compact))return null;
+    const national=compact.startsWith('+56')?compact.slice(3):compact.startsWith('56')&&compact.length===11?compact.slice(2):compact;
+    if(!/^[2-9]\d{8}$/.test(national)||/(\d)\1{7,}/.test(national)||national==='987654321')return null;
+    return '+56'+national;
 }
+export function validPhone(value:unknown){return normalizePhone(value)!==null;}
 export function rutNormalized(value:unknown) {
  const cleaned = String(value ?? '').replace(/[.\s]/g,'').toUpperCase();
  if (!/^\d{7,8}-[0-9K]$/.test(cleaned)) return null;
@@ -74,7 +78,7 @@ export function validateRequest(data:RequestFields,{serviceIds=SERVICE_IDS,valid
  const e:Record<string,string>={};
  if (!validName(data.nombre)) e.nombre='Escribe nombre y apellido válidos.';
  if (!validQuoteEmail(data.correo)) e.correo='Ingresa un correo válido.';
- if (!validPhone(data.telefono)) e.telefono='Ingresa un teléfono válido de 8 a 15 dígitos.';
+ if (!validPhone(data.telefono)) e.telefono='Ingresa un teléfono chileno de 9 dígitos nacionales (fijo o móvil), sin secuencias repetitivas. Puedes pegar el número con +56.';
  if (!serviceIds.includes(data.servicio)) e.servicio='Selecciona un servicio válido.';
  if (typeof data.comuna!=='string'||!/[\p{L}]/u.test(data.comuna)||data.comuna.trim().length<2||data.comuna.trim().length>80||(validCommunes&&!validCommunes.includes(data.comuna.trim()))) e.comuna='Selecciona una comuna válida de Chile.';
  if (!validDescription(data.descripcion)) e.descripcion='Describe con claridad el trabajo, sin texto de relleno (mínimo 30 caracteres y 4 palabras).';
