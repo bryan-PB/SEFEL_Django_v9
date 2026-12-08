@@ -3,3 +3,7 @@ No se activa ni despliega Gmail ni se cambia mail-worker. Las cotizaciones conti
 
 ## Integración HTTP preparada
 Endpoint de desafío con Turnstile y Gmail OAuth, inyección de dependencias para pruebas sin red, precheck obligatorio antes de Storage, registro atómico, recuperación de folios antes del OTP y compatibilidad cuando la bandera está desactivada. No se modifica mail-worker. Falta completar CI, retención de desafíos y despliegue/activación coordinada; ninguna credencial nueva configurada.
+
+
+## Instalación controlada en Supabase
+PR #32 fusionado (fc8b678), 20 pruebas Deno y contratos SQL aprobados. Migración privada `20261208025554_sefel_quote_email_otp_private` aplicada; cinco RPC con SECURITY INVOKER, ninguna concedida a anon/authenticated. RLS activa. Migración `20261208025633_sefel_quote_email_otp_retention` programa limpieza diaria de desafíos de más de 24 horas, sin tocar solicitudes. `quote-email-challenge` v1 y `submit-request` v15 desplegadas y comparadas con GitHub. No se modificó mail-worker ni su cron. Frontend OTP sigue en false; falta generar EMAIL_OTP_HASH_SECRET localmente en el panel, confirmar estado de ENABLE_QUOTE_EMAIL_OTP y activar de manera coordinada tras revisar el frontend. No se verificó entrega real de Gmail. No se enviaron correos reales desde estas pruebas. La activación requerirá pruebas reales con cuenta y archivos ficticios; no usar datos personales reales. 8 solicitudes, 8 usuarios Auth y 2 adjuntos conservados al comprobar. No se adquirieron servicios adicionales.
