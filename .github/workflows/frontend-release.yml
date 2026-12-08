@@ -9,6 +9,8 @@ on:
       - 'static/sefel/**'
       - 'core/templates/core/index.html'
       - 'scripts/build_public.sh'
+      - 'scripts/version_public_assets.mjs'
+      - '.github/workflows/publicar-pages.yml'
       - 'tests/frontend-*.test.mjs'
       - 'tests/client-confirmation.test.mjs'
       - 'tests/deploy-preview-isolation.test.mjs'
@@ -27,7 +29,7 @@ jobs:
           node --check frontend_estatico/app.js
           node --check frontend_estatico/validaciones.js
       - name: Ejecutar regresiones de cuentas y cotizaciones
-        run: node --experimental-strip-types --test tests/client-confirmation.test.mjs tests/quote-submit-safety.test.mjs tests/registered-client-directory.test.mjs tests/auth-session.test.mjs tests/client-roles.test.mjs tests/header-account.test.mjs tests/frontend-contact-snapshot.test.mjs tests/frontend-login-race.test.mjs
+        run: node --experimental-strip-types --test tests/client-confirmation.test.mjs tests/quote-submit-safety.test.mjs tests/registered-client-directory.test.mjs tests/auth-session.test.mjs tests/client-roles.test.mjs tests/header-account.test.mjs tests/frontend-contact-snapshot.test.mjs tests/frontend-login-race.test.mjs tests/frontend-pages-version.test.mjs
       - name: Construir distribución live compatible
         env:
           CONTEXT: production
