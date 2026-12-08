@@ -4,6 +4,9 @@ on:
     paths:
       - 'docs/sql/recuperacion_cotizacion_aislada.sql'
       - 'tests/sql/**'
+      - 'supabase/functions/submit-request/**'
+      - 'supabase/functions/_shared/**'
+      - 'supabase/functions/tests/receipt-manifest.test.ts'
       - '.github/workflows/quote-receipt-contracts.yml'
   workflow_dispatch:
 permissions:
@@ -43,3 +46,8 @@ jobs:
         run: bash tests/sql/receipt-concurrency.sh
       - name: Verificar permisos y recuperación
         run: psql -v ON_ERROR_STOP=1 -f tests/sql/receipt-contracts.sql
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Verificar contrato Edge y huella de archivos
+        run: deno test --allow-read supabase/functions/tests/receipt-manifest.test.ts
