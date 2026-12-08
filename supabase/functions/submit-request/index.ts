@@ -1,3 +1,4 @@
+import {fileManifestWithDigests} from '../_shared/file-manifest.ts';
 import {COMUNAS} from '../_shared/comunas.ts';
 import {createClient} from 'npm:@supabase/supabase-js@2';
 import {parseHostnames,isValidTurnstileResult} from '../_shared/turnstile.ts';
@@ -10,6 +11,7 @@ Deno.serve(async(req)=>{
  if(!isAllowedOrigin(req)) return json({error:'Origen no autorizado'},403,cors);
  const storagePaths=[];
  let admin=null;
+ let saveStarted=false;
  try {
   if((Deno.env.get('ACCESS_HASH_SECRET')||'').length<32) return json({error:'Servidor sin configurar'},503,cors);
   admin=getAdminClient(createClient);
@@ -65,11 +67,26 @@ Deno.serve(async(req)=>{
   }
   if(!isValidTurnstileResult(verification,validHosts))
    return json({error:'La verificación anti-bots no es válida para este sitio. Vuelve a intentarlo.'},403,cors);
+  // Los clientes antiguos sin identificador mantienen el flujo previo.
+  const receiptsEnabled=Deno.env.get('ENABLE_QUOTE_RECEIPTS')==='true';
+  const suppliedId=String(form.get('submission_id')||'');
+  const suppliedProof=String(form.get('submission_proof')||'');
+  const useReceipt=receiptsEnabled&&Boolean(suppliedId||suppliedProof);
+  if(useReceipt&&(!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(suppliedId)||!/^[a-f0-9]{64}$/.test(suppliedProof)))
+   return json({error:'Comprobante de cotización inválido.'},422,cors);
+  const id=useReceipt?suppliedId.toLowerCase():crypto.randomUUID();
+  const proofHash=useReceipt?await keyedHash(Deno.env.get('ACCESS_HASH_SECRET')!,
+   'sefel-quote-receipt:'+id+':'+suppliedProof+':'+JSON.stringify({data,files:await fileManifestWithDigests(files as File[])})):null;
+  if(useReceipt){
+   const {data:existing,error:lookupError}=await admin.rpc('sefel_quote_receipt_lookup',{p_id:id,p_proof_hash:proofHash});
+   if(lookupError)return json({error:'Servicio de recuperación no disponible. Conserva tus datos.'},503,cors);
+   if(existing?.id===id&&existing?.folio)
+    return json({ok:true,id,folio:existing.folio,correo_pendiente:data.acepta_correo,recuperado:true},200,cors);
+  }
   const ipHash=await keyedHash(Deno.env.get('ACCESS_HASH_SECRET')!,`solicitud:${req.headers.get('cf-connecting-ip')||req.headers.get('x-real-ip')||req.headers.get('x-forwarded-for')?.split(',')[0]||'unknown'}`);
   const {data:allowed,error:limitError}=await admin.rpc('check_and_record_submission',{p_ip_hash:ipHash});
   if(limitError) throw limitError;
   if(!allowed) return json({error:'Límite de solicitudes alcanzado. Intenta dentro de una hora.'},429,cors);
-  const id=crypto.randomUUID();
   const attached=[];
   for(const {file,mime} of pending){
    const ext=mime==='image/jpeg'?'jpg':mime==='image/png'?'png':'pdf';
@@ -79,17 +96,35 @@ Deno.serve(async(req)=>{
    storagePaths.push(path);
    attached.push({nombre_original:safeName(file.name),ruta_storage:path,tipo_mime:mime,tamano_bytes:file.size});
   }
-  const {data:record,error:saveError}=await admin.rpc('create_request_v5',{
+  const args={
    p_id:id,p_nombre:data.nombre,p_correo:data.correo,p_telefono:data.telefono,
    p_empresa_rut:data.corporativo?rutNormalized(data.rut_empresa):null,
    p_razon_social:data.corporativo?data.razon_social.trim():null,p_acepta_correo:data.acepta_correo,
    p_servicio:data.servicio,p_comuna:data.comuna,p_descripcion:data.descripcion,p_urgente:data.urgente,
-   p_orden_compra:data.corporativo?data.orden_compra:null,
-   p_centro_costo:data.corporativo?data.centro_costo:null,
-   p_archivos:attached,p_admin_email:Deno.env.get('ADMIN_EMAIL')||null,
-   p_prioridad:data.prioridad
-  });
-  if(saveError) throw saveError;
+   p_orden_compra:data.corporativo?data.orden_compra:null,p_centro_costo:data.corporativo?data.centro_costo:null,
+   p_archivos:attached,p_admin_email:Deno.env.get('ADMIN_EMAIL')||null,p_prioridad:data.prioridad
+  };
+  const payload=Object.fromEntries(Object.entries(args).filter(([key])=>key!=='p_id').map(([key,value])=>[key.slice(2),value]));
+  // La respuesta puede perderse incluso después del commit de PostgreSQL.
+  saveStarted=true;
+  const {data:record,error:saveError}=useReceipt
+   ? await admin.rpc('sefel_quote_request_once',{p_id:id,p_proof_hash:proofHash,p_payload:payload})
+   : await admin.rpc('create_request_v5',args);
+  if(saveError){
+   if(useReceipt&&saveError.code==='42501'&&saveError.message==='Comprobante incorrecto'){
+    if(storagePaths.length)await admin.storage.from('adjuntos').remove(storagePaths);
+    return json({error:'El comprobante no coincide. Confirma con SEFEL el resultado antes de iniciar otra solicitud.'},409,cors);
+   }
+   throw saveError;
+  }
+  if(!record?.folio||record?.id!==id)throw Error('Respuesta de cotización inválida');
+  if(useReceipt&&record.replayed===true){
+   if(storagePaths.length){
+    const {error:cleanup}=await admin.storage.from('adjuntos').remove(storagePaths);
+    if(cleanup)console.error('No se pudieron limpiar archivos de un intento repetido');
+   }
+   return json({ok:true,id,folio:record.folio,correo_pendiente:data.acepta_correo,recuperado:true},200,cors);
+  }
   // Se responde SOLO tras guardar en PostgreSQL; el correo nunca bloquea una solicitud.
   // Se registra como pendiente y mail-worker lo procesa/reintenta.
   const workerUrl=`${Deno.env.get('SUPABASE_URL')}/functions/v1/mail-worker`;
@@ -102,7 +137,8 @@ Deno.serve(async(req)=>{
   }
   return json({ok:true,folio:record.folio,id:record.id,correo_pendiente:data.acepta_correo},201,cors);
  } catch(error) {
-  if(admin&&storagePaths.length) await admin.storage.from('adjuntos').remove(storagePaths);
+  if(admin&&storagePaths.length&&!saveStarted) await admin.storage.from('adjuntos').remove(storagePaths);
+  if(saveStarted&&storagePaths.length) console.error('Resultado SQL incierto; conservar adjuntos para reconciliación segura.');
   // No filtrar detalles de Postgres ni secretos al visitante.
   console.error('submit-request error',error instanceof Error?error.message:'fallo');
   return json({error:'No se pudo registrar la solicitud. Intenta nuevamente.'},500,cors);
