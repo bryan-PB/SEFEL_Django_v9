@@ -1,0 +1,128 @@
+-- Base aislada para gestión de cuentas. No elimina cuentas durante la migración.
+BEGIN;
+CREATE SCHEMA IF NOT EXISTS sefel_private;
+REVOKE ALL ON SCHEMA sefel_private FROM PUBLIC,anon,authenticated;
+GRANT USAGE ON SCHEMA sefel_private TO service_role;
+CREATE TABLE IF NOT EXISTS sefel_private.account_guard(
+ user_id uuid PRIMARY KEY,
+ blocked boolean NOT NULL DEFAULT true,
+ session_after timestamptz NOT NULL DEFAULT clock_timestamp(),
+ deletion_pending boolean NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS sefel_private.account_admin_audit(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ actor_id uuid NOT NULL,
+ target_id uuid NOT NULL,
+ target_kind text NOT NULL CHECK(target_kind IN ('operador','cliente')),
+ action text NOT NULL CHECK(action IN ('disable','enable','delete')),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE sefel_private.account_guard ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sefel_private.account_admin_audit ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON sefel_private.account_guard,sefel_private.account_admin_audit FROM PUBLIC,anon,authenticated;
+GRANT SELECT,INSERT,UPDATE ON sefel_private.account_guard TO service_role;
+GRANT SELECT,INSERT ON sefel_private.account_admin_audit TO service_role;
+
+-- JWT antiguos no recuperan acceso después de reactivar: la sesión debe ser nueva.
+CREATE OR REPLACE FUNCTION public.sefel_account_allowed()
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS(
+  SELECT 1 FROM auth.users u
+  LEFT JOIN sefel_private.account_guard g ON g.user_id=u.id
+  WHERE u.id=(SELECT auth.uid())
+   AND (u.banned_until IS NULL OR u.banned_until<=now())
+   AND (g.user_id IS NULL OR (NOT g.blocked AND EXISTS(
+    SELECT 1 FROM auth.sessions s WHERE s.user_id=u.id
+      AND s.id::text=(SELECT auth.jwt()->>'session_id')
+      AND s.created_at>g.session_after
+   )))
+ )
+$$;
+REVOKE ALL ON FUNCTION public.sefel_account_allowed() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.sefel_account_allowed() TO authenticated,service_role;
+CREATE OR REPLACE FUNCTION public.is_admin() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT public.sefel_account_allowed() AND EXISTS(SELECT 1 FROM public.administrador WHERE id=(SELECT auth.uid()) AND activo AND rol='administrador')
+$$;
+CREATE OR REPLACE FUNCTION public.is_operator() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT public.sefel_account_allowed() AND EXISTS(SELECT 1 FROM public.administrador WHERE id=(SELECT auth.uid()) AND activo AND rol='operador')
+$$;
+CREATE OR REPLACE FUNCTION public.is_staff() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT public.sefel_account_allowed() AND EXISTS(SELECT 1 FROM public.administrador WHERE id=(SELECT auth.uid()) AND activo AND rol IN ('administrador','operador','consulta'))
+$$;
+
+-- Política restrictiva adicional: las políticas permisivas existentes siguen vigentes.
+DROP POLICY IF EXISTS sefel_cuenta_acceso_vigente ON public.cuenta_cliente;
+CREATE POLICY sefel_cuenta_acceso_vigente ON public.cuenta_cliente AS RESTRICTIVE
+ FOR ALL TO authenticated USING ((SELECT public.sefel_account_allowed()))
+ WITH CHECK ((SELECT public.sefel_account_allowed()));
+
+-- Conservar el actor original cuando se elimina su identidad de Auth.
+ALTER TABLE public.historial_estado ADD COLUMN IF NOT EXISTS actor_eliminado_id uuid,
+ ADD COLUMN IF NOT EXISTS actor_eliminado_nombre text;
+ALTER TABLE public.solicitud ADD COLUMN IF NOT EXISTS actualizada_por_eliminado_id uuid,
+ ADD COLUMN IF NOT EXISTS actualizada_por_eliminado_nombre text;
+CREATE OR REPLACE FUNCTION public.sefel_archive_staff_actor()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ UPDATE public.historial_estado SET actor_eliminado_id=OLD.id,actor_eliminado_nombre=OLD.nombre
+ WHERE administrador_id=OLD.id;
+ UPDATE public.solicitud SET actualizada_por_eliminado_id=OLD.id,actualizada_por_eliminado_nombre=OLD.nombre
+ WHERE actualizada_por=OLD.id;
+ RETURN OLD;
+END
+$$;
+REVOKE ALL ON FUNCTION public.sefel_archive_staff_actor() FROM PUBLIC,anon,authenticated;
+DROP TRIGGER IF EXISTS sefel_archive_staff_actor ON public.administrador;
+CREATE TRIGGER sefel_archive_staff_actor BEFORE DELETE ON public.administrador
+ FOR EACH ROW EXECUTE FUNCTION public.sefel_archive_staff_actor();
+ALTER TABLE public.solicitud DROP CONSTRAINT solicitud_actualizada_por_fkey;
+ALTER TABLE public.solicitud ADD CONSTRAINT solicitud_actualizada_por_fkey
+ FOREIGN KEY(actualizada_por) REFERENCES public.administrador(id) ON DELETE SET NULL;
+ALTER TABLE public.historial_estado DROP CONSTRAINT historial_estado_administrador_id_fkey;
+ALTER TABLE public.historial_estado ADD CONSTRAINT historial_estado_administrador_id_fkey
+ FOREIGN KEY(administrador_id) REFERENCES public.administrador(id) ON DELETE SET NULL;
+ALTER TABLE public.administrador DROP CONSTRAINT administrador_id_fkey;
+ALTER TABLE public.administrador ADD CONSTRAINT administrador_id_fkey
+ FOREIGN KEY(id) REFERENCES auth.users(id) ON DELETE CASCADE;
+
+-- Uso exclusivo de una Edge Function que verifica el JWT y el actor.
+-- No realiza DELETE de Auth: primero bloquea, la Edge deberá usar Auth Admin API.
+CREATE OR REPLACE FUNCTION public.sefel_prepare_account_action(p_actor uuid,p_target uuid,p_kind text,p_action text)
+RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE v_role text; v_pending boolean;
+BEGIN
+ IF p_actor IS NULL OR p_target IS NULL OR p_actor=p_target
+    OR p_kind IS NULL OR p_kind NOT IN ('operador','cliente')
+    OR p_action IS NULL OR p_action NOT IN ('disable','enable','delete')
+ THEN RAISE EXCEPTION 'Operación no permitida' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.administrador a JOIN auth.users u ON u.id=a.id
+  WHERE a.id=p_actor AND a.activo AND a.rol='administrador'
+  AND (u.banned_until IS NULL OR u.banned_until<=now())
+  AND NOT EXISTS(SELECT 1 FROM sefel_private.account_guard g WHERE g.user_id=a.id AND g.blocked))
+ THEN RAISE EXCEPTION 'Solo administrador activo' USING ERRCODE='42501'; END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(p_target::text));
+ IF NOT EXISTS(SELECT 1 FROM auth.users WHERE id=p_target)
+ THEN RAISE EXCEPTION 'Cuenta no encontrada' USING ERRCODE='P0002'; END IF;
+ SELECT rol INTO v_role FROM public.administrador WHERE id=p_target;
+ IF (p_kind='operador' AND v_role IS DISTINCT FROM 'operador')
+    OR (p_kind='cliente' AND (v_role IS NOT NULL OR NOT EXISTS(
+     SELECT 1 FROM auth.users u WHERE u.id=p_target AND
+      (u.raw_user_meta_data->>'registro_cliente'='true' OR EXISTS(SELECT 1 FROM public.cuenta_cliente c WHERE c.user_id=u.id)))))
+ THEN RAISE EXCEPTION 'Tipo de cuenta no permitido' USING ERRCODE='42501'; END IF;
+ SELECT deletion_pending INTO v_pending FROM sefel_private.account_guard WHERE user_id=p_target;
+ IF coalesce(v_pending,false) AND p_action<>'delete'
+ THEN RAISE EXCEPTION 'Eliminación pendiente de revisión' USING ERRCODE='55000'; END IF;
+ INSERT INTO sefel_private.account_guard(user_id,blocked,session_after,deletion_pending)
+ VALUES(p_target,p_action<>'enable',clock_timestamp(),p_action='delete')
+ ON CONFLICT(user_id) DO UPDATE SET blocked=excluded.blocked,session_after=excluded.session_after,deletion_pending=excluded.deletion_pending;
+ IF p_kind='operador' THEN UPDATE public.administrador SET activo=(p_action='enable') WHERE id=p_target AND rol='operador'; END IF;
+ INSERT INTO sefel_private.account_admin_audit(actor_id,target_id,target_kind,action)
+ VALUES(p_actor,p_target,p_kind,p_action);
+END
+$$;
+REVOKE ALL ON FUNCTION public.sefel_prepare_account_action(uuid,uuid,text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.sefel_prepare_account_action(uuid,uuid,text,text) TO service_role;
+COMMIT;
