@@ -737,6 +737,7 @@
   const form=$('login-form');
   const button=form?.querySelector('button[type="submit"]');
   if(button)button.disabled=true;
+  // Una sesión normal no debe abrir el formulario de invitación.
   passwordFlow=null;
   try{
    const e=$('login-email').value.trim(),p=$('login-pass').value;
