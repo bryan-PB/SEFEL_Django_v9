@@ -7,3 +7,7 @@ Endpoint de desafío con Turnstile y Gmail OAuth, inyección de dependencias par
 
 ## Instalación controlada en Supabase
 PR #32 fusionado (fc8b678), 20 pruebas Deno y contratos SQL aprobados. Migración privada `20261208025554_sefel_quote_email_otp_private` aplicada; cinco RPC con SECURITY INVOKER, ninguna concedida a anon/authenticated. RLS activa. Migración `20261208025633_sefel_quote_email_otp_retention` programa limpieza diaria de desafíos de más de 24 horas, sin tocar solicitudes. `quote-email-challenge` v1 y `submit-request` v15 desplegadas y comparadas con GitHub. No se modificó mail-worker ni su cron. Frontend OTP sigue en false; falta generar EMAIL_OTP_HASH_SECRET localmente en el panel, confirmar estado de ENABLE_QUOTE_EMAIL_OTP y activar de manera coordinada tras revisar el frontend. No se verificó entrega real de Gmail. No se enviaron correos reales desde estas pruebas. La activación requerirá pruebas reales con cuenta y archivos ficticios; no usar datos personales reales. 8 solicitudes, 8 usuarios Auth y 2 adjuntos conservados al comprobar. No se adquirieron servicios adicionales.
+
+
+## Preparación de activación del formulario
+Bloqueo temporal del formulario durante solicitudes y guardado, validación UUID y vigencia del desafío, mensajes específicos de rechazo OTP y conservación de datos. El propietario confirmó creación de las dos variables; ENABLE_QUOTE_EMAIL_OTP sigue en false. No se verificó el secreto mediante API. Activación pendiente de CI y publicación coordinada.

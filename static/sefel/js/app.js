@@ -347,6 +347,8 @@
    quoteEmailChallenge=null;
    $('request-email-verification').hidden=true;
    $('req-email-otp').value='';
+   $('request-submit').textContent='Solicitar código';
+   formErrors({});
    message('El código venció. Completa otra vez la verificación anti-bots y solicita uno nuevo. Tus datos se conservaron.','error','form-result');
    return;
   }
@@ -365,6 +367,8 @@
   }
   const button=$('request-submit');
   quoteSubmissionInFlight=true;
+  const requestForm=$('request-form');
+  requestForm.inert=true;
   button.disabled=true;
   button.textContent=needsEmailOtp&&!quoteEmailChallenge?'Solicitando código...':'Guardando solicitud...';
   try{
@@ -377,12 +381,14 @@
     const result=await invokeFunction('quote-email-challenge',{
      correo:values.correo,turnstile_token:turnstileToken
     });
-    if(!/^[a-f0-9-]{36}$/i.test(result?.challenge_id||''))
+    if(!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(result?.challenge_id||''))
      throw new Error('No se pudo iniciar la verificación de correo.');
+    if(getFormValues().correo!==values.correo)throw new Error('Cambió el correo. Solicita un código para la dirección actual.');
     const seconds=Number(result.expires_in);
+    if(!Number.isFinite(seconds)||seconds<=0||seconds>600)throw new Error('Vigencia de código no válida. Solicita otro código.');
     quoteEmailChallenge={
      id:result.challenge_id,email:values.correo,
-     expiresAt:Date.now()+(Number.isFinite(seconds)&&seconds>0?Math.min(seconds,600):600)*1000
+     expiresAt:Date.now()+seconds*1000
     };
     $('request-email-verification').hidden=false;
     $('req-email-otp').value='';
@@ -390,6 +396,7 @@
     return;
    }
    const result=await createRequest(values,files);
+   requestForm.inert=false;
    showConfirmation(result,values);
    quoteEmailChallenge=null;
    $('request-email-verification').hidden=true;
@@ -397,15 +404,21 @@
    $('corporate-fields').hidden=true;$('file-list').innerHTML='';
    formErrors({});
   }catch(e){
+   requestForm.inert=false;
    if(e?.fields&&typeof e.fields==='object')formErrors(e.fields);
+   if(needsEmailOtp&&e?.fields?.email_otp_code){
+    message('No se confirmó el código. Revisa los seis dígitos o solicita otro. Conservamos tus datos y adjuntos.','error','form-result');
+    return;
+   }
    const recoveryHelp=!demo&&cfg.quoteReceiptRecovery===true
     ? ' Conservamos tus datos; reintenta sin modificarlos para recuperar el folio si ya se registró.'
     : ' Conservamos tus datos. Si la conexión falló, confirma con SEFEL si existe un folio antes de repetir el envío.';
    message('No pudimos confirmar el resultado: '+formatError(e)+'.'+recoveryHelp,'error','form-result');
   }finally{
+   requestForm.inert=false;
    quoteSubmissionInFlight=false;
    turnstileToken='';
-   button.textContent=needsEmailOtp&&quoteEmailChallenge?'Confirmar correo y enviar solicitud':'Enviar solicitud';
+   button.textContent=needsEmailOtp?(quoteEmailChallenge?'Confirmar correo y enviar solicitud':'Solicitar código'):'Enviar solicitud';
    let captchaResetFailed=false;
    try{
     if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)
@@ -1340,6 +1353,8 @@
    notice.textContent='';
   }
   submit.disabled=quoteSubmissionInFlight||!Boolean(cfg.turnstileSiteKey&&turnstileToken);
+  if(!quoteSubmissionInFlight&&cfg.quoteEmailVerification===true)
+   submit.textContent=quoteEmailChallenge?'Confirmar correo y enviar solicitud':'Solicitar código';
  }
  function setupTurnstile(){
   if(demo)return;
@@ -1418,26 +1433,29 @@
   $('req-files').addEventListener('change',renderSelectedFiles);
   $('request-form').addEventListener('submit',handleSubmit);
   $('req-email').addEventListener('input',()=>{
+    if(quoteSubmissionInFlight)return;
    if(quoteEmailChallenge&&quoteEmailChallenge.email!==$('req-email').value.trim().toLowerCase()){
     quoteEmailChallenge=null;
     $('request-email-verification').hidden=true;
     $('req-email-otp').value='';
-    $('request-submit').textContent='Enviar solicitud';
+    $('request-submit').textContent='Solicitar código';
    }
   });
   $('req-email-otp-restart').addEventListener('click',()=>{
+    if(quoteSubmissionInFlight)return;
    quoteEmailChallenge=null;
    $('request-email-verification').hidden=true;
    $('req-email-otp').value='';
-   $('request-submit').textContent='Enviar solicitud';
-   message('Para solicitar otro código, completa la verificación anti-bots y pulsa Enviar solicitud.','info','form-result');
+   $('request-submit').textContent='Solicitar código';
+   message('Para solicitar otro código, completa la verificación anti-bots y pulsa Solicitar código.','info','form-result');
   });
 
-  $('request-form').addEventListener('reset',()=>{
+  $('request-form').addEventListener('reset',event=>{
+    if($('request-form').inert){event.preventDefault();return;}
    quoteRequestId=crypto.randomUUID();
    quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join('');
    quoteEmailChallenge=null;$('request-email-verification').hidden=true;$('req-email-otp').value='';
-   if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)window.turnstile.reset(turnstileWidgetId);
+   try{if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)window.turnstile.reset(turnstileWidgetId);}catch{turnstileToken='';}
    turnstileToken='';refreshTurnstileState();
   });
   $('req-region').addEventListener('change',populateComunas);
