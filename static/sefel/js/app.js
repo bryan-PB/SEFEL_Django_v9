@@ -26,7 +26,7 @@
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
- let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0,staffAccessEpoch=0,staffRecheckInFlight=false,lastStaffRecheck=0,lastConfirmationResendAt=0,authViewCheckId=0,quoteSubmissionInFlight=false; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
+ let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0,staffAccessEpoch=0,staffRecheckInFlight=false,lastStaffRecheck=0,lastConfirmationResendAt=0,authViewCheckId=0,signInInFlight=false,quoteSubmissionInFlight=false; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
  function currentServices(){return demo?data.services:liveServices;}
@@ -193,7 +193,7 @@
   $('navigation').classList.remove('open');$('mobile-menu').setAttribute('aria-expanded','false');
   clearMessage();window.scrollTo({top:0,behavior:'auto'});
   if(name==='portafolio'||name==='inicio')refreshPublic().catch(e=>message(formatError(e)));
-  if(name==='admin')displayAuth().catch(e=>message(formatError(e)));
+  if(name==='admin'&&!signInInFlight)displayAuth().catch(e=>message(formatError(e)));
  }
  function rutOk(raw){
   const normalized=String(raw||'').replace(/[.\s]/g,'').toUpperCase();
@@ -587,6 +587,9 @@
   if(['invite','recovery'].includes(linkType))passwordFlow=linkType;
   sb=window.supabase.createClient(cfg.supabaseUrl,cfg.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
   sb.auth.onAuthStateChange((event,session)=>{
+   // El inicio manual tiene su propia comprobación de usuario y permisos.
+   // SIGNED_IN/INITIAL_SESSION pueden duplicar esa comprobación y anularla.
+   if(signInInFlight&&['SIGNED_IN','INITIAL_SESSION'].includes(event))return;
    // Los eventos que cambian la identidad invalidan respuestas de verificaciones
    // iniciadas con una sesión anterior, incluso antes del siguiente setTimeout.
    if(['SIGNED_IN','SIGNED_OUT','PASSWORD_RECOVERY'].includes(event))authViewCheckId++;
@@ -595,6 +598,7 @@
    if(!['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT','PASSWORD_RECOVERY'].includes(event))return;
    // Las llamadas de Auth deben ejecutarse fuera del callback para evitar bloqueos.
    setTimeout(()=>{
+    if(signInInFlight&&['SIGNED_IN','INITIAL_SESSION'].includes(event))return;
     if(session&&(fromEmailLink||event==='PASSWORD_RECOVERY'))showView('admin');
     displayAuth().catch(e=>message('No se pudo cargar la sesión de la intranet: '+formatError(e)));
    },0);
@@ -641,7 +645,7 @@
  }
  // Solo revalidar al volver a la intranet, no con cada pulsación de tecla.
  async function recheckStaffOnResume(){
-  if(demo||!sb||currentView!=='admin'||staffRecheckInFlight)return;
+  if(demo||!sb||currentView!=='admin'||staffRecheckInFlight||signInInFlight)return;
   if(Date.now()-lastStaffRecheck<15000)return;
   staffRecheckInFlight=true;lastStaffRecheck=Date.now();
   try{
@@ -664,17 +668,21 @@
   if(demo){
    $('demo-login').hidden=false;$('demo-roles').hidden=false;
    logged=logged===true;staffName=logged?(staffRole==='operador'?'Operador':'Administrador'):'';
-  }else if(!sb)return;
+  }else if(!sb)return null;
   else{
    // Calcular el resultado sin tocar el estado global hasta completar las consultas.
    // Si hay cierre o cambio de sesión durante un await, descartar su respuesta.
    let nextLogged=false,nextRole='consulta',nextName='',nextEmail='';
    const {data:{user},error}=await sb.auth.getUser();
-   if(checkId!==authViewCheckId)return;
+   if(checkId!==authViewCheckId)return null;
+   if(error){
+    // Un error de red o de verificación no demuestra que la cuenta esté inactiva.
+    if(signInInFlight)throw error;
+   }
    if(!error&&user){
     const {data:profile,error:staffError}=await sb.from('administrador')
      .select('nombre,rol,activo').eq('id',user.id).maybeSingle();
-    if(checkId!==authViewCheckId)return;
+    if(checkId!==authViewCheckId)return null;
     if(staffError)throw staffError;
     nextEmail=user.email||'';
     if(profile){
@@ -683,12 +691,12 @@
      nextName=nextLogged?String(profile.nombre||'').replace(/\s+/g,' ').trim():'';
     }else{
      const customer=await loadClientProfile(user);
-     if(checkId!==authViewCheckId)return;
+     if(checkId!==authViewCheckId)return null;
      nextLogged=!!customer;nextRole=customer?'cliente':'consulta';
      nextName=customer?String(customer.nombre||'').replace(/\s+/g,' ').trim():'';
     }
    }
-   if(checkId!==authViewCheckId)return;
+   if(checkId!==authViewCheckId)return null;
    logged=nextLogged;staffRole=nextRole;staffName=nextName;staffEmail=nextEmail;
   }
   if(previousAuthorizedStaff&&(!logged||staffRole==='cliente'||
@@ -713,20 +721,40 @@
     `${staffEmail} · ${staffRole==='consulta'?'Consulta (solo lectura)':staffRole==='operador'?'Operador':'Administrador'}`;
    setRoleControls();
    await refreshDashboard();
+   if(checkId!==authViewCheckId)return null;
    if(staffRole==='administrador')fetchStaff().catch(e=>{$('staff-feedback').textContent=formatError(e);});
   }
+  return checkId===authViewCheckId?logged:null;
  }
  async function signIn(event){
-  event.preventDefault();$('login-error').textContent='';
+  event.preventDefault();
+  if(signInInFlight)return;
+  $('login-error').textContent='';
   if(demo){$('login-error').textContent='Usa el botón “Entrar en la demostración local”.';return;}
   if(!sb){$('login-error').textContent='Supabase aún no está configurado.';return;}
-  // Una sesión normal no debe abrir el formulario de invitación.
+  signInInFlight=true;
+  authViewCheckId++;
+  const form=$('login-form');
+  const button=form?.querySelector('button[type="submit"]');
+  if(button)button.disabled=true;
   passwordFlow=null;
-  const e=$('login-email').value.trim(),p=$('login-pass').value;
-  const {error}=await sb.auth.signInWithPassword({email:e,password:p});
-  if(error){$('login-error').textContent='Correo o contraseña incorrectos.';return;}
-  await displayAuth();
-  if(!logged){await sb.auth.signOut();$('login-error').textContent='No se encontró una cuenta de SEFEL activa para este correo.';}
+  try{
+   const e=$('login-email').value.trim(),p=$('login-pass').value;
+   const {error}=await sb.auth.signInWithPassword({email:e,password:p});
+   if(error){$('login-error').textContent='Correo o contraseña incorrectos, o no se pudo conectar.';return;}
+   const result=await displayAuth();
+   if(result===false){
+    await sb.auth.signOut();
+    $('login-error').textContent='No se encontró una cuenta de SEFEL activa para este correo.';
+   }else if(result===null){
+    $('login-error').textContent='La sesión cambió durante la verificación. Vuelve a iniciar sesión.';
+   }
+  }catch(error){
+   $('login-error').textContent='No se pudo verificar tu sesión o cargar el panel. Comprueba la conexión y vuelve a intentar.';
+  }finally{
+   signInInFlight=false;
+   if(button)button.disabled=false;
+  }
  }
  async function requestPasswordRecovery(){
   if(demo||!sb)return;
