@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 DO $$ BEGIN
- IF has_function_privilege('authenticated','public.sefel_prepare_account_action(uuid,uuid,text,text)','EXECUTE') OR has_function_privilege('anon','public.sefel_prepare_account_action(uuid,uuid,text,text)','EXECUTE') THEN RAISE EXCEPTION 'RPC expuesta'; END IF;
+ IF has_function_privilege('authenticated','public.sefel_prepare_account_action(uuid,uuid,text,text,text)','EXECUTE') OR has_function_privilege('anon','public.sefel_prepare_account_action(uuid,uuid,text,text,text)','EXECUTE') THEN RAISE EXCEPTION 'RPC expuesta'; END IF;
  IF has_table_privilege('authenticated','sefel_private.account_admin_audit','SELECT') THEN RAISE EXCEPTION 'Auditoría expuesta'; END IF;
 END $$;
 SET LOCAL ROLE service_role;
@@ -36,7 +36,15 @@ SELECT set_config('test.session','10000000-0000-4000-8000-000000000004',true);
 DO $$ BEGIN IF NOT public.sefel_account_allowed() OR NOT EXISTS(SELECT 1 FROM public.cuenta_cliente) THEN RAISE EXCEPTION 'Sesión nueva bloqueada'; END IF; END $$;
 RESET ROLE;
 SET LOCAL ROLE service_role;
-SELECT public.sefel_prepare_account_action('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','operador','delete');
+DO $ DECLARE v text; BEGIN
+ FOREACH v IN ARRAY ARRAY[NULL::text,'','otro@example.test','operador@example.tes'] LOOP
+  BEGIN
+   PERFORM public.sefel_prepare_account_action('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','operador','delete',v);
+   RAISE EXCEPTION 'Confirmación incorrecta aceptada';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ END LOOP;
+END $;
+SELECT public.sefel_prepare_account_action('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','operador','delete','operador@example.test');
 DO $$ BEGIN
  BEGIN
   PERFORM public.sefel_prepare_account_action('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','operador','enable');

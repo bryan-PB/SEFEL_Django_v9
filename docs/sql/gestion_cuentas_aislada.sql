@@ -90,9 +90,9 @@ ALTER TABLE public.administrador ADD CONSTRAINT administrador_id_fkey
 
 -- Uso exclusivo de una Edge Function que verifica el JWT y el actor.
 -- No realiza DELETE de Auth: primero bloquea, la Edge deberá usar Auth Admin API.
-CREATE OR REPLACE FUNCTION public.sefel_prepare_account_action(p_actor uuid,p_target uuid,p_kind text,p_action text)
+CREATE OR REPLACE FUNCTION public.sefel_prepare_account_action(p_actor uuid,p_target uuid,p_kind text,p_action text,p_confirmation text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
-DECLARE v_role text; v_pending boolean;
+DECLARE v_role text; v_pending boolean; v_email text;
 BEGIN
  IF p_actor IS NULL OR p_target IS NULL OR p_actor=p_target
     OR p_kind IS NULL OR p_kind NOT IN ('operador','cliente')
@@ -106,6 +106,9 @@ BEGIN
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(p_target::text));
  IF NOT EXISTS(SELECT 1 FROM auth.users WHERE id=p_target)
  THEN RAISE EXCEPTION 'Cuenta no encontrada' USING ERRCODE='P0002'; END IF;
+ SELECT email INTO v_email FROM auth.users WHERE id=p_target;
+ IF p_action='delete' AND (v_email IS NULL OR v_email='' OR p_confirmation IS DISTINCT FROM v_email)
+ THEN RAISE EXCEPTION 'La confirmación debe coincidir con el correo de la cuenta' USING ERRCODE='22023'; END IF;
  SELECT rol INTO v_role FROM public.administrador WHERE id=p_target;
  IF (p_kind='operador' AND v_role IS DISTINCT FROM 'operador')
     OR (p_kind='cliente' AND (v_role IS NOT NULL OR NOT EXISTS(
@@ -123,6 +126,6 @@ BEGIN
  VALUES(p_actor,p_target,p_kind,p_action);
 END
 $$;
-REVOKE ALL ON FUNCTION public.sefel_prepare_account_action(uuid,uuid,text,text) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.sefel_prepare_account_action(uuid,uuid,text,text) TO service_role;
+REVOKE ALL ON FUNCTION public.sefel_prepare_account_action(uuid,uuid,text,text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.sefel_prepare_account_action(uuid,uuid,text,text,text) TO service_role;
 COMMIT;
