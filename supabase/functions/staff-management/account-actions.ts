@@ -23,11 +23,11 @@ export async function manageAccount(sup:any,actor:string,body:any,cors:Record<st
   const result=action==='delete'
     ?await sup.auth.admin.deleteUser(id,false)
     :await sup.auth.admin.updateUserById(id,{ban_duration:action==='enable'?'none':'876000h'});
-  if(result.error)return json({error:'No se pudo confirmar el cambio en Auth. La cuenta quedó bloqueada para revisión administrativa.',reviewRequired:true},503,cors);
+  if(result.error)return json({error:'No se pudo confirmar el cambio en Auth. La cuenta quedó bloqueada para revisión administrativa.',requiere_revision:true},503,cors);
   const {error:finishError}=await sup.rpc('sefel_finish_account_action',{p_target:id,p_operation:operation,p_success:true});
-  if(finishError)return json({error:'Auth respondió, pero falta confirmar el resultado. No repitas la operación sin revisar su estado.',reviewRequired:true},503,cors);
+  if(finishError)return json({error:'Auth respondió, pero falta confirmar el resultado. No repitas la operación sin revisar su estado.',requiere_revision:true},503,cors);
   return json({ok:true,mensaje:action==='delete'?'Cuenta eliminada. Se conservó el historial.':action==='enable'?'Cuenta activada. Debe iniciar una sesión nueva.':'Cuenta desactivada.'},200,cors);
  }catch{
-  return json({error:'No se pudo confirmar el resultado. La cuenta quedó bloqueada para revisión administrativa.',reviewRequired:true},503,cors);
+  return json({error:'No se pudo confirmar el resultado. La cuenta quedó bloqueada para revisión administrativa.',requiere_revision:true},503,cors);
  }
 }

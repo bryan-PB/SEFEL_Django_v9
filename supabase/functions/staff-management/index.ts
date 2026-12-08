@@ -19,9 +19,15 @@ Deno.serve(async(req:Request)=>{
   const {data:profile,error:staffError}=await sup.from('administrador').select('rol,activo').eq('id',user.id).maybeSingle();
   if(staffError||profile?.rol!=='administrador'||!profile?.activo)
    return json({error:'Solo el administrador puede gestionar operadores.'},403,cors);
+  const scoped=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_ANON_KEY')!,{global:{headers:{Authorization:'Bearer '+token}},auth:{persistSession:false,autoRefreshToken:false}});
+  const {data:allowed,error:allowedError}=await scoped.rpc('is_admin');
+  if(allowedError||allowed!==true)return json({error:'Sesión administrativa no autorizada.'},403,cors);
   const body=await req.json().catch(()=>null);
   if(!body||typeof body!=='object')return json({error:'Datos inválidos.'},400,cors);
   if(body.action==='list'){
+   const {data:managed,error:managedError}=await scoped.rpc('list_staff_management_v2');
+   if(!managedError)return json({ok:true,usuarios:managed||[],gestion_cuentas:true},200,cors);
+   if(managedError.code!=='PGRST202')throw managedError;
    const {data,error}=await sup.from('administrador').select('id,nombre,correo,rol,activo,creado_en').order('creado_en',{ascending:true});
    if(error)throw error;
    return json({ok:true,usuarios:data||[]},200,cors);

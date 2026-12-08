@@ -806,7 +806,7 @@
   registeredClientsLoadId++;registeredClientsPage=0;registeredClientsSearch='';
   $('account-page-intro').hidden=false;
   $('registered-clients-search').value='';
-  $('registered-clients-body').innerHTML='<tr><td colspan="4">Inicia sesión como administrador para consultar clientes registrados.</td></tr>';
+  $('registered-clients-body').innerHTML='<tr><td colspan="5">Inicia sesión como administrador para consultar clientes registrados.</td></tr>';
   updateHeaderAccount();
   $('operator-password-panel').hidden=true;
   $('operator-password-form').reset();
@@ -969,7 +969,7 @@
   document.body.appendChild(dialog);
   return dialog;
  }
- function showSefelDialog({title,message:body,expected=null,actionLabel='Confirmar',kind='danger',notice=false}){
+ function showSefelDialog({title,message:body,expected=null,actionLabel='Confirmar',kind='danger',notice=false,returnVerification=false}){
   const dialog=ensureSefelDialog();
   if(dialog.open)return Promise.resolve(false);
   const form=dialog.querySelector('form');
@@ -1028,7 +1028,7 @@
      return;
     }
     if(double&&input.value!==expected)return;
-    finish(true);
+    finish(returnVerification&&double?input.value:true);
    }
    form.addEventListener('submit',onSubmit);
    cancel.addEventListener('click',onCancel);
@@ -1244,14 +1244,16 @@
   const prev=$('registered-clients-prev'),next=$('registered-clients-next');
   prev.disabled=true;next.disabled=true;
   if(demo){
-   body.innerHTML='<tr><td colspan="4">El listado de cuentas requiere Supabase.</td></tr>';
+   body.innerHTML='<tr><td colspan="5">El listado de cuentas requiere Supabase.</td></tr>';
    feedback.textContent='';
    return;
   }
   feedback.textContent='Buscando cuentas de clientes…';
   const pageSize=50;
   const params={p_search:registeredClientsSearch,p_limit:pageSize+1,p_offset:registeredClientsPage*pageSize};
-  let {data,error}=await sb.rpc('list_registered_clients_v2',params);
+  let {data,error}=await sb.rpc('list_registered_clients_v3',params);
+  const managementReady=!error;
+  if(error?.code==='PGRST202')({data,error}=await sb.rpc('list_registered_clients_v2',params));
   let hasConfirmationStatus=!error;
   let legacyDirectory=false;
   if(error?.code==='PGRST202'){
@@ -1262,17 +1264,18 @@
   if(seq!==registeredClientsLoadId||!logged||staffRole!=='administrador')return;
   if(error){
    feedback.textContent='No se pudieron consultar los clientes registrados: '+error.message;
-   body.innerHTML='<tr><td colspan="4">No se pudo cargar la lista.</td></tr>';
+   body.innerHTML='<tr><td colspan="5">No se pudo cargar la lista.</td></tr>';
    return;
   }
   const records=Array.isArray(data)?data:[];
   const visible=records.slice(0,pageSize);
   const hasMore=records.length>pageSize;
   body.innerHTML=visible.map(record=>
-   `<tr><td>${escapeHtml(record.nombre||'—')}</td><td>${escapeHtml(record.correo||'—')}</td><td>${escapeHtml(fdate(record.registrado_en))}</td><td>${hasConfirmationStatus?(record.confirmado?'Confirmada':'Pendiente de confirmación'):'No disponible'}</td></tr>`
+   `<tr><td>${escapeHtml(record.nombre||'—')}</td><td>${escapeHtml(record.correo||'—')}</td><td>${escapeHtml(fdate(record.registrado_en))}</td><td>${hasConfirmationStatus?(record.confirmado?'Confirmada':'Pendiente de confirmación'):'No disponible'} ${managementReady?' · '+accountState(record):''}</td><td>${managementReady?accountButtons(record,'cliente'):'No disponible'}</td></tr>`
   ).join('')||(legacyDirectory
-   ?'<tr><td colspan="4">El listado antiguo no muestra las cuentas pendientes de confirmar. Habilita el directorio completo para verlas.</td></tr>'
-   :'<tr><td colspan="4">No hay cuentas de clientes registradas que coincidan con la búsqueda.</td></tr>');
+   ?'<tr><td colspan="5">El listado antiguo no muestra las cuentas pendientes de confirmar. Habilita el directorio completo para verlas.</td></tr>'
+   :'<tr><td colspan="5">No hay cuentas de clientes registradas que coincidan con la búsqueda.</td></tr>');
+  if(managementReady)bindAccountButtons(body,visible,'cliente');
   prev.disabled=registeredClientsPage===0;
   next.disabled=!hasMore;
   $('registered-clients-page-label').textContent=visible.length
@@ -1282,6 +1285,48 @@
    ?'Directorio parcial: la consulta actual solo muestra perfiles creados tras confirmar el correo. Los registros pendientes estarán visibles al activar la versión completa.'
    :'Solo cuentas registradas. Las fichas de cotizaciones no aparecen aquí.';
  }
+
+ function accountState(record){
+  return record.revision?'Revisión pendiente':record.activo?'Activa':'Inactiva';
+ }
+ function accountButtons(record,kind){
+  if(record.revision)return '<span class="field-help">Requiere revisión</span>';
+  if(!record.id||!record.correo||(kind==='operador'&&record.rol!=='operador'))return '<span class="field-help">Cuenta protegida</span>';
+  return '<div class="button-row"><button type="button" class="btn btn-secondary small" data-account-action="'+(record.activo?'disable':'enable')+'" data-account-id="'+escapeHtml(record.id)+'">'+(record.activo?'Desactivar':'Activar')+'</button><button type="button" class="btn btn-secondary small" data-account-action="delete" data-account-id="'+escapeHtml(record.id)+'">Eliminar</button></div>';
+ }
+ function bindAccountButtons(root,records,kind){
+  root.querySelectorAll('[data-account-action]').forEach(button=>button.addEventListener('click',()=>{
+   const record=records.find(x=>x.id===button.dataset.accountId);
+   if(record)manageAccountFromPanel(record,kind,button.dataset.accountAction,button).catch(e=>message(formatError(e)));
+  }));
+ }
+ async function manageAccountFromPanel(record,kind,operation,button){
+  if(demo||!logged||staffRole!=='administrador'||record.revision||!record.correo||
+   !['operador','cliente'].includes(kind)||!['enable','disable','delete'].includes(operation)||
+   (kind==='operador'&&record.rol!=='operador'))return;
+  const epoch=staffAccessEpoch;
+  let confirmation=null;
+  const name=record.nombre+' · '+record.correo;
+  if(operation==='delete'){
+   confirmation=await showSefelDialog({title:'¿Eliminar cuenta de '+kind+' «'+name+'»?',message:'Se eliminará definitivamente el acceso a SEFEL. Las cotizaciones, adjuntos e historial se conservarán. Esta acción no se puede deshacer.',expected:record.correo,actionLabel:'Eliminar definitivamente',kind:'danger',returnVerification:true});
+   if(confirmation!==record.correo)return;
+  }else if(operation==='disable'){
+   if(!await confirmDestructiveAction('la cuenta de '+kind,name,record.correo,'Se bloqueará el acceso hasta que la reactives.','Desactivar'))return;
+  }else if(!await showSefelDialog({title:'¿Activar cuenta «'+name+'»?',message:'El usuario podrá volver a iniciar sesión.',actionLabel:'Activar acceso',kind:'info'}))return;
+  if(epoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
+  const feedback=$(kind==='operador'?'staff-feedback':'registered-clients-feedback');
+  button.disabled=true;
+  try{
+   const result=await invokeFunction('staff-management',{action:'manage_account',id:record.id,kind,operation,confirmation});
+   if(epoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
+   if(kind==='operador')await fetchStaff();else await fetchRegisteredClients();
+   if(epoch===staffAccessEpoch&&logged&&staffRole==='administrador')feedback.textContent=result.mensaje||'Operación completada.';
+  }catch(e){
+   if(epoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
+   if(e.reviewRequired){try{if(kind==='operador')await fetchStaff();else await fetchRegisteredClients();}catch{}}
+   feedback.textContent=formatError(e);
+  }finally{button.disabled=false;}
+ }
  async function fetchStaff(){
   if(!logged||staffRole!=='administrador')return;
   const currentEpoch=staffAccessEpoch;
@@ -1289,19 +1334,20 @@
   const result=await invokeFunction('staff-management',{action:'list'});
   if(currentEpoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
   staffRecords=result.usuarios||[];
-  $('staff-list').innerHTML=staffRecords.map(user=>{
-   return `<div class="service-manager-item"><div><strong>${escapeHtml(user.nombre)}</strong><small>${escapeHtml(user.correo)} · ${escapeHtml(user.rol)} · ${user.activo?'Activo':'Inactivo'}</small></div>${user.rol==='operador'?`<button type="button" class="btn btn-secondary small" data-toggle-user="${escapeHtml(user.id)}">${user.activo?'Desactivar':'Activar'}</button>`:''}</div>`;
+  const root=$('staff-list');
+  root.innerHTML=staffRecords.map(user=>{
+   const action=result.gestion_cuentas===true?accountButtons(user,'operador'):user.rol==='operador'?'<button type="button" class="btn btn-secondary small" data-toggle-user="'+escapeHtml(user.id)+'">'+(user.activo?'Desactivar':'Activar')+'</button>':'';
+   return '<div class="service-manager-item"><div><strong>'+escapeHtml(user.nombre)+'</strong><small>'+escapeHtml(user.correo)+' · '+escapeHtml(user.rol)+' · '+accountState(user)+'</small></div>'+action+'</div>';
   }).join('')||'<p class="muted">Sin usuarios.</p>';
-  all('[data-toggle-user]').forEach(button=>button.addEventListener('click',async()=>{
+  if(result.gestion_cuentas===true)bindAccountButtons(root,staffRecords,'operador');
+  else all('[data-toggle-user]').forEach(button=>button.addEventListener('click',async()=>{
    const u=staffRecords.find(x=>x.id===button.dataset.toggleUser);
    if(!u||u.rol!=='operador')return;
-    if(u.activo){if(!await confirmDestructiveAction('el acceso del operador',u.nombre,u.correo,'Se desactivará su acceso a la intranet hasta que lo habilites nuevamente.','Desactivar'))return;}
-    else if(!await showSefelDialog({title:'¿Activar al operador «'+u.nombre+'»?',message:'Se permitirá nuevamente su acceso autorizado a la intranet.',actionLabel:'Activar acceso',kind:'info'}))return;
+   if(u.activo){if(!await confirmDestructiveAction('el acceso del operador',u.nombre,u.correo,'Se desactivará su acceso a la intranet.','Desactivar'))return;}
+   else if(!await showSefelDialog({title:'¿Activar al operador «'+u.nombre+'»?',message:'Se permitirá nuevamente su acceso.',actionLabel:'Activar acceso',kind:'info'}))return;
+   if(currentEpoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
    button.disabled=true;
-   try{
-    await invokeFunction('staff-management',{action:'set_active',id:u.id,activo:!u.activo});
-    $('staff-feedback').textContent='Permiso actualizado.';await fetchStaff();
-   }catch(e){$('staff-feedback').textContent=formatError(e);button.disabled=false;}
+   try{await invokeFunction('staff-management',{action:'set_active',id:u.id,activo:!u.activo});await fetchStaff();$('staff-feedback').textContent='Permiso actualizado.';}catch(e){$('staff-feedback').textContent=formatError(e);button.disabled=false;}
   }));
  }
  function validateStaffField(field){

@@ -65,7 +65,7 @@ ALTER TABLE public.historial_estado ADD COLUMN IF NOT EXISTS actor_eliminado_id 
 ALTER TABLE public.solicitud ADD COLUMN IF NOT EXISTS actualizada_por_eliminado_id uuid,
  ADD COLUMN IF NOT EXISTS actualizada_por_eliminado_nombre text;
 CREATE OR REPLACE FUNCTION public.sefel_archive_staff_actor()
-RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
  UPDATE public.historial_estado SET actor_eliminado_id=OLD.id,actor_eliminado_nombre=OLD.nombre
  WHERE administrador_id=OLD.id;
@@ -170,5 +170,47 @@ REVOKE ALL ON FUNCTION public.sefel_begin_account_action(uuid,uuid,text,text,tex
 GRANT EXECUTE ON FUNCTION public.sefel_begin_account_action(uuid,uuid,text,text,text,uuid),public.sefel_finish_account_action(uuid,uuid,boolean) TO service_role;
 -- La RPC anterior queda interna: impide saltarse la serialización desde Edge.
 REVOKE EXECUTE ON FUNCTION public.sefel_prepare_account_action(uuid,uuid,text,text,text) FROM service_role;
+
+-- Revoca el acceso al perfil de personal incluso con un JWT antiguo.
+ALTER TABLE public.administrador ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS sefel_personal_acceso_vigente ON public.administrador;
+CREATE POLICY sefel_personal_acceso_vigente ON public.administrador AS RESTRICTIVE
+ FOR SELECT TO authenticated USING ((SELECT public.sefel_account_allowed()));
+
+-- Directorio de cuentas separado de las fichas de cotización. Exclusivo admin.
+CREATE OR REPLACE FUNCTION public.list_registered_clients_v3(p_search text DEFAULT '',p_limit integer DEFAULT 51,p_offset integer DEFAULT 0)
+RETURNS TABLE(id uuid,nombre text,correo text,registrado_en timestamptz,confirmado boolean,activo boolean,revision boolean)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $fn$
+BEGIN
+ IF (SELECT auth.uid()) IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Solo administrador' USING ERRCODE='42501'; END IF;
+ RETURN QUERY
+ SELECT u.id,coalesce(c.nombre,nullif(btrim(u.raw_user_meta_data->>'nombre_cliente'),''),'Cliente sin perfil'),
+ u.email::text,u.created_at,u.email_confirmed_at IS NOT NULL,
+ (NOT coalesce(g.blocked,false) AND (u.banned_until IS NULL OR u.banned_until<=now())),
+ (g.operation_id IS NOT NULL OR coalesce(g.deletion_pending,false))
+ FROM auth.users u LEFT JOIN public.cuenta_cliente c ON c.user_id=u.id
+ LEFT JOIN sefel_private.account_guard g ON g.user_id=u.id
+ WHERE (c.user_id IS NOT NULL OR u.raw_user_meta_data->>'registro_cliente'='true')
+ AND NOT EXISTS(SELECT 1 FROM public.administrador a WHERE a.id=u.id)
+ AND (position(lower(left(coalesce(p_search,''),100)) IN lower(coalesce(c.nombre,u.raw_user_meta_data->>'nombre_cliente','')))>0
+ OR position(lower(left(coalesce(p_search,''),100)) IN lower(coalesce(u.email,'')))>0)
+ ORDER BY u.created_at DESC,u.id
+ LIMIT least(100,greatest(1,coalesce(p_limit,51))) OFFSET greatest(0,coalesce(p_offset,0));
+END;
+$fn$;
+CREATE OR REPLACE FUNCTION public.list_staff_management_v2()
+RETURNS TABLE(id uuid,nombre text,correo text,rol text,activo boolean,creado_en timestamptz,revision boolean)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $fn$
+BEGIN
+ IF (SELECT auth.uid()) IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Solo administrador' USING ERRCODE='42501'; END IF;
+ RETURN QUERY SELECT a.id,a.nombre,u.email::text,a.rol,
+ (a.activo AND NOT coalesce(g.blocked,false) AND (u.banned_until IS NULL OR u.banned_until<=now())),a.creado_en,
+ (g.operation_id IS NOT NULL OR coalesce(g.deletion_pending,false))
+ FROM public.administrador a JOIN auth.users u ON u.id=a.id
+ LEFT JOIN sefel_private.account_guard g ON g.user_id=a.id ORDER BY a.creado_en,a.id;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.list_registered_clients_v3(text,integer,integer),public.list_staff_management_v2() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.list_registered_clients_v3(text,integer,integer),public.list_staff_management_v2() TO authenticated;
 
 COMMIT;

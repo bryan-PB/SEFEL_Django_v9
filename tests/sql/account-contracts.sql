@@ -54,7 +54,9 @@ DO $$ BEGIN
 END $$;
 RESET ROLE;
 -- Simular únicamente el efecto FK de Auth Admin deleteUser, en DB efímera.
+SET LOCAL ROLE supabase_auth_admin;
 DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000002';
+RESET ROLE;
 DO $$ BEGIN
  IF EXISTS(SELECT 1 FROM public.administrador WHERE id='00000000-0000-4000-8000-000000000002') THEN RAISE EXCEPTION 'Perfil sin borrar'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.solicitud WHERE actualizada_por IS NULL AND actualizada_por_eliminado_id='00000000-0000-4000-8000-000000000002') THEN RAISE EXCEPTION 'Cotización perdida'; END IF;
@@ -88,4 +90,18 @@ DO $fn$ BEGIN
  IF EXISTS(SELECT 1 FROM sefel_private.account_guard WHERE user_id='00000000-0000-4000-8000-000000000004' AND deletion_pending) THEN RAISE EXCEPTION 'Preparación no revertida'; END IF;
  IF has_function_privilege('authenticated','public.sefel_begin_account_action(uuid,uuid,text,text,text,uuid)','EXECUTE') OR has_function_privilege('service_role','public.sefel_prepare_account_action(uuid,uuid,text,text,text)','EXECUTE') THEN RAISE EXCEPTION 'Bypass de serialización'; END IF;
 END $fn$;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('test.uid','00000000-0000-4000-8000-000000000001',true);
+DO $fn$ BEGIN
+ IF (SELECT count(*) FROM public.list_registered_clients_v3())<>2 THEN RAISE EXCEPTION 'Directorio incorrecto'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.list_registered_clients_v3('otra@example.test') WHERE NOT activo) THEN RAISE EXCEPTION 'Estado no mostrado'; END IF;
+ IF (SELECT count(*) FROM public.list_staff_management_v2())<>1 THEN RAISE EXCEPTION 'Personal incorrecto'; END IF;
+END $fn$;
+SELECT set_config('test.uid','00000000-0000-4000-8000-000000000003',true);
+DO $fn$ BEGIN
+ BEGIN PERFORM public.list_registered_clients_v3(); RAISE EXCEPTION 'Cliente pudo consultar directorio'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.list_staff_management_v2(); RAISE EXCEPTION 'Cliente pudo consultar personal'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $fn$;
+RESET ROLE;
 ROLLBACK;
