@@ -16,7 +16,7 @@ Deno.test('Eliminar solo después de preparar y confirmar resultado de Auth',asy
  const x=fixture();equal((await x.run()).status,200);equal(x.calls,['sefel_begin_account_action','delete','sefel_finish_account_action']);equal(x.args[1],{id:target,soft:false});equal(x.args[0].p_confirmation,'cliente@example.test');equal(x.args[0].p_operation,x.args[2].p_operation);
 });
 Deno.test('Fallo remoto o de finalización no anuncia eliminación',async()=>{
- for(const opts of [{remote:true},{finish:true}]){const x=fixture(opts);const r=await x.run();equal(r.status,503);equal((await r.json()).reviewRequired,true);if(opts.remote)equal(x.calls,['sefel_begin_account_action','delete']);}
+ for(const opts of [{remote:true},{finish:true}]){const x=fixture(opts);const r=await x.run();equal(r.status,503);equal((await r.json()).requiere_revision,true);if(opts.remote)equal(x.calls,['sefel_begin_account_action','delete']);}
 });
 Deno.test('Activar y desactivar operador conservan contrato anterior y actualizan Auth',async()=>{
  for(const activo of [true,false]){const x=fixture();equal((await x.run({action:'set_active',activo})).status,200);equal(x.args[0].p_kind,'operador');equal(x.args[1].attrs.ban_duration,activo?'none':'876000h');}
