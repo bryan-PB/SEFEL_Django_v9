@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Buffer} from 'node:buffer';
-import {renderNotification,escapeHtml,createMimeMessage,asBase64Url} from '../supabase/functions/mail-worker/template.ts';
+import {renderNotification,renderQuoteEmailCode,escapeHtml,createMimeMessage,asBase64Url} from '../supabase/functions/mail-worker/template.ts';
 
 const example={
  tipo:'confirmacion',folio:'SEF-000005',nombre:'María Peñailillo',
@@ -87,4 +87,26 @@ test('Prioridad flexible: se presenta sin prometer tiempos de respuesta',()=>{
  assert.match(m.text,/Prioridad: Puede esperar/);
  assert.match(m.html,/Puede esperar/);
  assert.doesNotMatch(m.html,/Entrega garantizada/);
+});
+
+test('OTP comparte identidad corporativa, mantiene código de seis dígitos y no contiene enlace de acceso',()=>{
+ const m=renderQuoteEmailCode('012345');
+ assert.match(m.subject,/SEFEL: confirma tu correo/);
+ assert.match(m.html,/logo-sefel\.png/);
+ assert.match(m.html,/border-bottom:4px solid #c62828/);
+ assert.match(m.html,/max-width:600px/);
+ assert.match(m.html,/VERIFICACIÓN DE CORREO/);
+ assert.match(m.html,/012345/);assert.match(m.text,/012345/);
+ assert.match(m.html,/10 minutos/);assert.match(m.text,/10 minutos/);
+ assert.doesNotMatch(m.html,/<a\s|#admin|Recibimos tu solicitud/);
+ assert.throws(()=>renderQuoteEmailCode('<b>123'));assert.throws(()=>renderQuoteEmailCode('12345'));
+});
+
+test('Plantillas Auth en español mantienen el enlace original de Supabase',()=>{
+ for(const name of ['confirmation','invite','recovery']){
+  const h=readFileSync(new URL('../supabase/templates/'+name+'.html',import.meta.url),'utf8');
+  assert.match(h,/lang="es-CL"/);assert.match(h,/logo-sefel\.png/);assert.match(h,/border-bottom:4px solid #c62828/);assert.match(h,/href="{{ \.ConfirmationURL }}"/);
+  assert.equal((h.match(/{{ \.ConfirmationURL }}/g)||[]).length,1);
+  assert.doesNotMatch(h,/Confirm your email address|<script/i);
+ }
 });

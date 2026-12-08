@@ -11,6 +11,7 @@ on:
       - 'tests/sql/**'
       - 'supabase/functions/submit-request/**'
       - 'supabase/functions/quote-email-challenge/**'
+      - 'supabase/functions/mail-worker/template.ts'
       - 'supabase/functions/tests/email-challenge-http.test.ts'
       - 'supabase/functions/_shared/**'
       - 'supabase/functions/tests/receipt-manifest.test.ts'

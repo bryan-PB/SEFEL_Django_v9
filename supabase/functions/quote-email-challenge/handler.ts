@@ -3,7 +3,7 @@
 import {getCors,isAllowedOrigin,clientIp,json,validQuoteEmail} from '../_shared/core.ts';
 import {parseHostnames,isValidTurnstileResult} from '../_shared/turnstile.ts';
 import {makeEmailCode,normalizedEmail,checkEmailOtpSecret,hashEmail,hashIp,hashCode,OTP_VALIDITY_SECONDS} from '../_shared/email-otp.ts';
-import {asBase64Url,createMimeMessage} from '../mail-worker/template.ts';
+import {asBase64Url,createMimeMessage,renderQuoteEmailCode} from '../mail-worker/template.ts';
 
 async function gmailSend(to:string,code:string,fetcher:typeof fetch){
  const env=(name:string)=>Deno.env.get(name)||'';
@@ -20,14 +20,7 @@ async function gmailSend(to:string,code:string,fetcher:typeof fetch){
  if(!access.ok)throw Error('No se pudo iniciar sesión en Gmail');
  const token=await access.json();
  if(typeof token.access_token!=='string')throw Error('Token Gmail ausente');
- const subject='SEFEL: confirma tu correo para solicitar una cotización';
- const text='Tu código de verificación SEFEL es '+code+
-  '.\n\nCaduca en 10 minutos. No lo compartas.\nSi no solicitaste una cotización, ignora este mensaje.';
- const html='<html lang="es"><body style="font-family:Arial,sans-serif;color:#202830">'+
-  '<h2>SEFEL · Verificación de correo</h2><p>Introduce este código para continuar con tu solicitud:</p>'+
-  '<p style="font-size:30px;font-weight:700;letter-spacing:5px">'+code+'</p>'+
-  '<p>Caduca en 10 minutos. No lo compartas.</p>'+
-  '<p>Si no solicitaste una cotización, ignora este mensaje.</p></body></html>';
+ const {subject,text,html}=renderQuoteEmailCode(code);
  const raw=asBase64Url(createMimeMessage({from:env('GMAIL_FROM'),to,subject,text,html}));
  const sent=await fetcher('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{
   method:'POST',signal:AbortSignal.timeout(8000),
