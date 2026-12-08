@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Buffer} from 'node:buffer';
+import {readFileSync} from 'node:fs';
 import {renderNotification,renderQuoteEmailCode,escapeHtml,createMimeMessage,asBase64Url} from '../supabase/functions/mail-worker/template.ts';
 
 const example={
