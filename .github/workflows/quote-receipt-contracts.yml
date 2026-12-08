@@ -5,6 +5,7 @@ on:
       - 'docs/sql/recuperacion_cotizacion_aislada.sql'
       - 'docs/sql/otp_cotizaciones_aislado.sql'
       - 'docs/sql/docx_cotizaciones_aislado.sql'
+      - 'docs/sql/contactos_historicos_aislado.sql'
       - 'supabase/functions/tests/docx.test.ts'
       - 'supabase/functions/tests/email-otp.test.ts'
       - 'tests/sql/**'
@@ -62,6 +63,11 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f docs/sql/docx_cotizaciones_aislado.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/docx-contracts.sql
+      - name: Verificar integridad de contactos históricos
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/sql/contactos_historicos_aislado.sql
+          psql -v ON_ERROR_STOP=1 -f docs/sql/contactos_historicos_aislado.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/contact-snapshot-contracts.sql
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
