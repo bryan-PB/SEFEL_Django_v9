@@ -84,7 +84,7 @@ function directoryContext(responses){
   logged:true,staffRole:'administrador',demo:false,
   registeredClientsLoadId:0,registeredClientsSearch:'',registeredClientsPage:0,
   $:id=>nodes.get(id),
-  sb:{rpc:async(name,params)=>{calls.push({name,params});return responses[name];}},
+  sb:{rpc:async(name,params)=>{calls.push({name,params});return responses[name]??{data:null,error:{code:'PGRST202',message:'missing'}};}},
   escapeHtml:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;'),
   fdate:value=>value||'',
  };
@@ -97,7 +97,7 @@ test('sin RPC v2, la intranet avisa que faltan las cuentas pendientes; no dice q
   list_registered_clients:{data:[],error:null}
  });
  await run();
- assert.deepEqual(calls.map(x=>x.name),['list_registered_clients_v2','list_registered_clients']);
+ assert.deepEqual(calls.map(x=>x.name),['list_registered_clients_v3','list_registered_clients_v2','list_registered_clients']);
  assert.match(nodes.get('registered-clients-feedback').textContent,/Directorio parcial/);
  assert.match(nodes.get('registered-clients-body').innerHTML,/no muestra las cuentas pendientes/);
  assert.doesNotMatch(nodes.get('registered-clients-body').innerHTML,/No hay cuentas de clientes registradas/);
@@ -110,7 +110,7 @@ test('con RPC v2, la intranet muestra cuentas pendientes sin incluir fichas de c
   }],error:null}
  });
  await run();
- assert.equal(calls.length,1);
+ assert.deepEqual(calls.map(x=>x.name),['list_registered_clients_v3','list_registered_clients_v2']);
  assert.match(nodes.get('registered-clients-body').innerHTML,/Camila Herrera/);
  assert.match(nodes.get('registered-clients-body').innerHTML,/Pendiente de confirmación/);
  assert.doesNotMatch(nodes.get('registered-clients-feedback').textContent,/Directorio parcial/);

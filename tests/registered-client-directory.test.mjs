@@ -48,7 +48,7 @@ test('SQL exige privilegios de administrador antes de revelar correo de Auth',()
 function dirHarness({role='administrador',rows=[],error=null,demo=false,logged=true}={}){
  const elements=new Map();
  const $=id=>{
-  if(!elements.has(id))elements.set(id,{innerHTML:'',textContent:'',disabled:false,value:''});
+  if(!elements.has(id))elements.set(id,{innerHTML:'',textContent:'',disabled:false,value:'',querySelectorAll:()=>[]});
   return elements.get(id);
  };
  const calls=[];
@@ -69,7 +69,7 @@ test('Un admin recibe nombres y correos usando solo la RPC autorizada',async()=>
  const t=dirHarness({rows:[{nombre:'Nombre <Ejemplo>',correo:'cliente@empresa.cl',registrado_en:'2026-12-03'}]});
  await t.fetch();
  assert.equal(t.calls.length,1);
- assert.equal(t.calls[0].name,'list_registered_clients_v2');
+ assert.equal(t.calls[0].name,'list_registered_clients_v3');
  assert.equal(t.calls[0].args.p_limit,51);
  assert.equal(t.calls[0].args.p_offset,0);
  assert.match(t.$('registered-clients-body').innerHTML,/Nombre &lt;Ejemplo&gt;/);
@@ -131,5 +131,5 @@ test('La lista distingue confirmación pendiente y cuenta confirmada con RPC v2'
  const html=t.$('registered-clients-body').innerHTML;
  assert.match(html,/Pendiente de confirmación/);
  assert.match(html,/Confirmada/);
- assert.equal(t.calls[0].name,'list_registered_clients_v2');
+ assert.equal(t.calls[0].name,'list_registered_clients_v3');
 });
