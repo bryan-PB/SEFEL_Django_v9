@@ -29,7 +29,7 @@ jobs:
           node --check frontend_estatico/app.js
           node --check frontend_estatico/validaciones.js
       - name: Ejecutar regresiones de cuentas y cotizaciones
-        run: node --experimental-strip-types --test tests/client-confirmation.test.mjs tests/quote-submit-safety.test.mjs tests/registered-client-directory.test.mjs tests/auth-session.test.mjs tests/client-roles.test.mjs tests/header-account.test.mjs tests/frontend-contact-snapshot.test.mjs tests/frontend-login-race.test.mjs tests/frontend-pages-version.test.mjs tests/frontend-quote-content.test.mjs tests/password-flow.test.mjs tests/frontend-account-management.test.mjs tests/frontend-phone-detail.test.mjs tests/frontend-project-folder.test.mjs
+        run: node --experimental-strip-types --test tests/client-confirmation.test.mjs tests/quote-submit-safety.test.mjs tests/registered-client-directory.test.mjs tests/auth-session.test.mjs tests/client-roles.test.mjs tests/header-account.test.mjs tests/frontend-contact-snapshot.test.mjs tests/frontend-login-race.test.mjs tests/frontend-pages-version.test.mjs tests/frontend-quote-content.test.mjs tests/password-flow.test.mjs tests/frontend-account-management.test.mjs tests/frontend-phone-detail.test.mjs tests/frontend-project-folder.test.mjs tests/frontend-home-carousel.test.mjs
       - name: Construir distribución live compatible
         env:
           CONTEXT: production

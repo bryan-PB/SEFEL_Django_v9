@@ -27,6 +27,7 @@
  let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
  let folderRequestId=0,assetUploadInFlight=false;
+ let syncHomeCarousel=null;
  let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0,staffAccessEpoch=0,staffRecheckInFlight=false,lastStaffRecheck=0,lastConfirmationResendAt=0,authViewCheckId=0,signInInFlight=false,quoteSubmissionInFlight=false; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
@@ -194,6 +195,7 @@
   $('header-account').classList.toggle('active',name==='admin');
   $('navigation').classList.remove('open');$('mobile-menu').setAttribute('aria-expanded','false');
   clearMessage();window.scrollTo({top:0,behavior:'auto'});
+  if(typeof syncHomeCarousel==='function')syncHomeCarousel();
   if(name==='portafolio'||name==='inicio')refreshPublic().catch(e=>message(formatError(e)));
   if(name==='admin'&&!signInInFlight)displayAuth().catch(e=>message(formatError(e)));
  }
@@ -1507,6 +1509,51 @@
   document.head.appendChild(s);
  }
  // Apariencia personal: sin modificar cuenta, solicitudes ni datos en Supabase.
+ function initHomeCarousel(){
+  const root=$('home-carousel');
+  if(!root)return ()=>{};
+  const slides=[...root.querySelectorAll('.home-slide')],dots=[...root.querySelectorAll('[data-home-slide]')];
+  const stage=$('home-carousel-stage'),play=$('home-carousel-play'),progress=$('home-carousel-progress');
+  const motion=window.matchMedia('(prefers-reduced-motion: reduce)'),delay=12000;
+  let index=0,timer=null,playing=!motion.matches,hover=false,focused=false,pageActive=true;
+  function sync(){
+   if(timer!==null){clearTimeout(timer);timer=null;}
+   const running=playing&&!hover&&!focused&&pageActive&&!document.hidden&&currentView==='inicio'&&slides.length>1;
+   play.textContent=playing?'Ⅱ Pausar':'▶ Reproducir';
+   play.setAttribute('aria-label',playing?'Pausar rotación automática':'Reproducir rotación automática');
+   stage.setAttribute('aria-live',running?'off':'polite');
+   progress.style.animation='none';
+   if(running){void progress.offsetWidth;progress.style.animation='sefelHomeCountdown 12s linear forwards';timer=setTimeout(()=>show(index+1),delay);}
+  }
+  function show(next){
+   if(!slides.length)return;
+   index=(next+slides.length)%slides.length;
+   slides.forEach((slide,i)=>{slide.hidden=i!==index;});
+   dots.forEach((dot,i)=>dot.setAttribute('aria-pressed',String(i===index)));
+   sync();
+  }
+  $('home-carousel-prev').addEventListener('click',()=>show(index-1));
+  $('home-carousel-next').addEventListener('click',()=>show(index+1));
+  dots.forEach((dot,i)=>dot.addEventListener('click',()=>show(i)));
+  play.addEventListener('click',()=>{playing=!playing;sync();});
+  root.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse'){hover=true;sync();}});
+  root.addEventListener('pointerleave',()=>{hover=false;sync();});
+  root.addEventListener('focusin',()=>{focused=true;sync();});
+  root.addEventListener('focusout',e=>{if(!root.contains(e.relatedTarget)){focused=false;sync();}});
+  document.addEventListener('visibilitychange',sync);
+  window.addEventListener('pagehide',()=>{pageActive=false;sync();});
+  window.addEventListener('pageshow',()=>{pageActive=true;sync();});
+  motion.addEventListener?.('change',event=>{if(event.matches)playing=false;sync();});
+  root.querySelectorAll('[data-home-service]').forEach(button=>button.addEventListener('click',()=>{
+   const select=$('req-service'),service=button.dataset.homeService;
+   if(!Array.from(select.options).some(option=>option.value===service&&!option.disabled)){
+    showView('servicios');message('Este servicio ya no está disponible. Selecciona otro del catálogo.');return;
+   }
+   select.value=service;showView('cotizar');
+  }));
+  show(0);
+  return sync;
+ }
  function setSefelTheme(requested,save=false){
   const theme=requested==='dark'?'dark':'light';
   document.documentElement.setAttribute('data-theme',theme);
@@ -1552,6 +1599,7 @@
   );
  }
  function attachEvents(){
+  syncHomeCarousel=initHomeCarousel();
   window.addEventListener('pagehide',()=>resetFolder(false));
   window.addEventListener('focus',()=>{recheckStaffOnResume().catch(error=>console.warn('Autorización',error));});
   document.addEventListener('visibilitychange',()=>{
