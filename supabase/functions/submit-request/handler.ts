@@ -1,3 +1,4 @@
+import {checkEmailOtpSecret,hashEmail,hashCode,validChallengeId,validEmailCode} from '../_shared/email-otp.ts';
 import {fileManifestWithDigests} from '../_shared/file-manifest.ts';
 import {COMUNAS} from '../_shared/comunas.ts';
 import {parseHostnames,isValidTurnstileResult} from '../_shared/turnstile.ts';
@@ -80,9 +81,14 @@ export function createSubmitHandler(deps:{createAdmin:()=>any;fetcher:typeof fet
    return json({error:'La verificación anti-bots no es válida para este sitio. Vuelve a intentarlo.'},403,cors);
   // Los clientes antiguos sin identificador mantienen el flujo previo.
   const receiptsEnabled=Deno.env.get('ENABLE_QUOTE_RECEIPTS')==='true';
+  const emailOtpEnabled=Deno.env.get('ENABLE_QUOTE_EMAIL_OTP')==='true';
+  const otpSecret=Deno.env.get('EMAIL_OTP_HASH_SECRET');
+  if(emailOtpEnabled&&(!receiptsEnabled||!checkEmailOtpSecret(otpSecret)))
+   return json({error:'Verificación de correo no disponible. Conserva tus datos.'},503,cors);
   const suppliedId=String(form.get('submission_id')||'');
   const suppliedProof=String(form.get('submission_proof')||'');
   const useReceipt=receiptsEnabled&&Boolean(suppliedId||suppliedProof);
+  if(emailOtpEnabled&&!useReceipt)return json({error:'Actualiza SEFEL para verificar tu correo antes de cotizar.'},422,cors);
   if(useReceipt&&(!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(suppliedId)||!/^[a-f0-9]{64}$/.test(suppliedProof)))
    return json({error:'Comprobante de cotización inválido.'},422,cors);
   const id=useReceipt?suppliedId.toLowerCase():crypto.randomUUID();
@@ -95,9 +101,27 @@ export function createSubmitHandler(deps:{createAdmin:()=>any;fetcher:typeof fet
     return json({ok:true,id,folio:existing.folio,correo_pendiente:data.acepta_correo,recuperado:true},200,cors);
   }
   const ipHash=await keyedHash(Deno.env.get('ACCESS_HASH_SECRET')!,`solicitud:${req.headers.get('cf-connecting-ip')||req.headers.get('x-real-ip')||req.headers.get('x-forwarded-for')?.split(',')[0]||'unknown'}`);
-  const {data:allowed,error:limitError}=await admin.rpc('check_and_record_submission',{p_ip_hash:ipHash});
-  if(limitError) throw limitError;
-  if(!allowed) return json({error:'Límite de solicitudes alcanzado. Intenta dentro de una hora.'},429,cors);
+  let otpContext:{challengeId:string;emailHash:string;codeHash:string}|null=null;
+  const invalidOtp=()=>json({error:'Código incorrecto, vencido o agotado. Revisa el código o solicita uno nuevo.',fields:{email_otp_code:'Verifica tu código de seis dígitos.'}},422,cors);
+  if(emailOtpEnabled){
+   const challengeId=form.get('email_challenge_id'),code=form.get('email_otp_code');
+   if(!validChallengeId(challengeId)||!validEmailCode(code)||!checkEmailOtpSecret(otpSecret))return invalidOtp();
+   const [emailHash,codeHash]=await Promise.all([hashEmail(otpSecret,data.correo),hashCode(otpSecret,challengeId,code)]);
+   const {data:status,error:precheckError}=await admin.rpc('sefel_quote_email_precheck',{p_id:challengeId,p_email_hash:emailHash,p_code_hash:codeHash,p_quote_id:id});
+   if(precheckError) return json({error:'No fue posible comprobar el correo. Conserva tus datos.'},503,cors);
+   if(status!=='valid'){
+    // Otro intento simultáneo puede haber confirmado después del lookup inicial.
+    const {data:existing,error:lookupError}=await admin.rpc('sefel_quote_receipt_lookup',{p_id:id,p_proof_hash:proofHash});
+    if(lookupError)return json({error:'Servicio de recuperación no disponible.'},503,cors);
+    if(existing?.id===id&&existing?.folio)return json({ok:true,id,folio:existing.folio,correo_pendiente:data.acepta_correo,recuperado:true},200,cors);
+    return invalidOtp();
+   }
+   otpContext={challengeId,emailHash,codeHash};
+  }else{
+   const {data:allowed,error:limitError}=await admin.rpc('check_and_record_submission',{p_ip_hash:ipHash});
+   if(limitError) throw limitError;
+   if(!allowed) return json({error:'Límite de solicitudes alcanzado. Intenta dentro de una hora.'},429,cors);
+  }
   const attached=[];
   for(const {file,mime} of pending){
    const ext=mime==='image/jpeg'?'jpg':mime==='image/png'?'png':'pdf';
@@ -119,7 +143,9 @@ export function createSubmitHandler(deps:{createAdmin:()=>any;fetcher:typeof fet
   const payload=Object.fromEntries(Object.entries(args).filter(([key])=>key!=='p_id').map(([key,value])=>[key.slice(2),value]));
   // La respuesta puede perderse incluso después del commit de PostgreSQL.
   saveStarted=true;
-  const {data:record,error:saveError}=useReceipt
+  const {data:record,error:saveError}=otpContext
+   ? await admin.rpc('sefel_quote_request_verified_once',{p_id:id,p_proof_hash:proofHash,p_payload:payload,p_challenge_id:otpContext.challengeId,p_email_hash:otpContext.emailHash,p_code_hash:otpContext.codeHash,p_rate_hash:ipHash})
+   : useReceipt
    ? await admin.rpc('sefel_quote_request_once',{p_id:id,p_proof_hash:proofHash,p_payload:payload})
    : await admin.rpc('create_request_v5',args);
   if(saveError){
@@ -129,6 +155,8 @@ export function createSubmitHandler(deps:{createAdmin:()=>any;fetcher:typeof fet
    }
    throw saveError;
   }
+  if(otpContext&&record?.verification_status==='invalid'){await cleanup();return invalidOtp();}
+  if(otpContext&&record?.verification_status==='rate_limited'){await cleanup();return json({error:'Límite de solicitudes alcanzado. Intenta dentro de una hora.'},429,cors);}
   if(!record?.folio||record?.id!==id)throw Error('Respuesta de cotización inválida');
   if(useReceipt&&record.replayed===true){
    await cleanup();

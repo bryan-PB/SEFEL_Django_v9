@@ -8,3 +8,6 @@ verify_jwt = false
 verify_jwt = false
 [functions.mail-worker]
 verify_jwt = false
+
+[functions.quote-email-challenge]
+verify_jwt = false
