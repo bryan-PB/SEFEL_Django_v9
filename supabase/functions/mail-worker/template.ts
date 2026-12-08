@@ -24,9 +24,9 @@ function detailRow(label:string,value:string){
 }
 function makeHtml(opts:{
  urgent:boolean; greeting:string; heading:string; intro:string;
- rows:Array<[string,string]>; postscript:string;
+ rows:Array<[string,string]>; postscript:string; kind?:string; code?:string;
 }){
- const kind=opts.urgent?'ALERTA DE SOLICITUD URGENTE':'CONFIRMACIÓN DE SOLICITUD';
+ const kind=opts.kind||(opts.urgent?'ALERTA DE SOLICITUD URGENTE':'CONFIRMACIÓN DE SOLICITUD');
  const accent=opts.urgent?'#b91c1c':'#c62828';
  const tableRows=opts.rows.map(([k,v])=>detailRow(k,v)).join('');
  const button=opts.urgent
@@ -46,7 +46,7 @@ function makeHtml(opts:{
   '<h1 style="margin:0 0 15px;font-size:25px;line-height:1.25;color:#17191d;">'+escapeHtml(opts.heading)+'</h1>',
   '<p style="margin:0 0 8px;font-size:15px;color:#30363d;">'+escapeHtml(opts.greeting)+'</p>',
   '<p style="margin:0 0 20px;font-size:14px;color:#30363d;">'+escapeHtml(opts.intro)+'</p>',
-  '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:#fafafa;border:1px solid #e8e8e8;">'+tableRows+'</table>',
+  opts.code?'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:#fafafa;border:1px solid #e8e8e8;"><tr><td align="center" style="padding:20px 8px;"><p style="margin:0 0 8px;color:#59616a;font-size:12px;font-weight:700;">CÓDIGO DE VERIFICACIÓN</p><p style="margin:0;font-size:32px;font-weight:700;letter-spacing:5px;color:#17191d;">'+escapeHtml(opts.code)+'</p><p style="margin:10px 0 0;font-size:13px;color:#59616a;">Válido durante 10 minutos</p></td></tr></table>':opts.rows.length?'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:#fafafa;border:1px solid #e8e8e8;">'+tableRows+'</table>':'',
   button,
   '<p style="margin:24px 0 0;color:#404750;font-size:13px;">'+escapeHtml(opts.postscript)+'</p>',
   '</td></tr><tr><td style="background:#f9fafb;padding:16px 28px;color:#66717d;font-size:11px;border-top:1px solid #eceff1;">Mensaje automático de SEFEL Ingeniería &amp; Construcción · Ñuble y Biobío.</td></tr>',
@@ -79,6 +79,15 @@ export function renderNotification(input:MailDetails):MailContent{
   rows:[['Número de solicitud',folio],['Servicio',service],['Comuna',commune],['Prioridad',priority]],
   postscript:'Nuestro equipo revisará los antecedentes y te contactará por correo. Esta recepción no equivale a una cotización aprobada.'
  })};
+}
+
+export function renderQuoteEmailCode(code:string):MailContent{
+ if(!/^\d{6}$/.test(code))throw Error('Código de verificación inválido');
+ return {
+  subject:'SEFEL: confirma tu correo para solicitar una cotización',
+  text:'Tu código de verificación SEFEL es '+code+'.\n\nCaduca en 10 minutos. No lo compartas.\nSi no solicitaste una cotización, ignora este mensaje.',
+  html:makeHtml({urgent:false,kind:'VERIFICACIÓN DE CORREO',heading:'Confirma tu correo',greeting:'Hola,',intro:'Introduce este código en el formulario de cotización para continuar con tu solicitud.',rows:[],code,postscript:'Caduca en 10 minutos. No compartas el código con nadie. Si no solicitaste una cotización, ignora este mensaje.'})
+ };
 }
 
 const b64=(x:string)=>{
