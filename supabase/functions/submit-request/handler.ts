@@ -11,8 +11,8 @@ export function createSubmitHandler(deps:{createAdmin:()=>any;fetcher:typeof fet
  if(req.method==='OPTIONS') return new Response(null,{status:204,headers:cors});
  if(req.method!=='POST') return json({error:'Método no permitido'},405,cors);
  if(!isAllowedOrigin(req)) return json({error:'Origen no autorizado'},403,cors);
- const storagePaths=[];
- let admin=null;
+ const storagePaths:string[]=[];
+ let admin:ReturnType<typeof createAdmin>|null=null;
  let saveStarted=false;
  const cleanup=async()=>{
   if(!admin||!storagePaths.length)return;
@@ -39,7 +39,7 @@ export function createSubmitHandler(deps:{createAdmin:()=>any;fetcher:typeof fet
   };
   const {data:availableServices,error:svcError}=await admin.from('servicio').select('id').eq('activo',true);
   if(svcError)return json({error:'No se pudo validar el catálogo de servicios.'},503,cors);
-  const errs=validateRequest(data,{serviceIds:(availableServices||[]).map(x=>x.id),validCommunes:COMUNAS});
+  const errs=validateRequest(data,{serviceIds:(availableServices||[]).map((x:{id:string})=>x.id),validCommunes:COMUNAS});
   if(!['normal','urgente','flexible'].includes(data.prioridad))errs.prioridad='Selecciona una prioridad válida.';
   if(Object.keys(errs).length) return json({error:'Revisa los campos',fields:errs},422,cors);
   const files=form.getAll('archivos');
