@@ -12,7 +12,7 @@ function fixture(reduced=false){
  const elements={'home-carousel':root,'home-carousel-stage':make(),'home-carousel-play':make(),'home-carousel-progress':make(),'home-carousel-prev':make(),'home-carousel-next':make(),'req-service':make({options:ctas.map(c=>({value:c.dataset.homeService})),value:''})};
  const doc=make(),motion=make({matches:reduced}),win=make({matchMedia:()=>motion});
  const context={currentView:'inicio',document:doc,window:win,$:id=>elements[id],showView:n=>{opened.push(n);context.currentView=n;},message:m=>messages.push(m),setTimeout:(fn,delay)=>{assert.equal(delay,12000);timers.set(++counter,fn);return counter},clearTimeout:id=>timers.delete(id)};
- const start=app.indexOf(' function initHomeCarousel('),end=app.indexOf(' function attachEvents(',start);
+ const start=app.indexOf(' function initHomeCarousel('),end=app.indexOf(' function setSefelTheme(',start);
  const sync=runInNewContext(app.slice(start,end)+';initHomeCarousel()',context);
  const active=()=>slides.findIndex(s=>!s.hidden);
  const tick=()=>{assert.equal(timers.size,1);const [id,fn]=[...timers.entries()][0];timers.delete(id);fn();};
