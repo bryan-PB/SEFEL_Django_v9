@@ -404,11 +404,23 @@
    message('No pudimos confirmar el resultado: '+formatError(e)+'.'+recoveryHelp,'error','form-result');
   }finally{
    quoteSubmissionInFlight=false;
-   if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)
-    window.turnstile.reset(turnstileWidgetId);
    turnstileToken='';
    button.textContent=needsEmailOtp&&quoteEmailChallenge?'Confirmar correo y enviar solicitud':'Enviar solicitud';
-   refreshTurnstileState();
+   let captchaResetFailed=false;
+   try{
+    if(!demo&&turnstileWidgetId!==null&&window.turnstile?.reset)
+     window.turnstile.reset(turnstileWidgetId);
+   }catch{
+    turnstileToken='';
+    captchaResetFailed=true;
+   }finally{
+    refreshTurnstileState();
+    if(captchaResetFailed){
+     const notice=$('turnstile-notice');
+     notice.hidden=false;
+     notice.textContent='No fue posible reiniciar la verificación anti-bots. Antes de recargar, guarda una copia de los datos y confirma con SEFEL si la solicitud llegó.';
+    }
+   }
   }
  }
  async function fetchPublicProjects(){
@@ -1314,8 +1326,9 @@
   finally{button.disabled=false;}
  }
  function refreshTurnstileState(){
-  if(demo)return;
-  const notice=$('turnstile-notice'),submit=$('request-submit');
+  const submit=$('request-submit');
+  if(demo){submit.disabled=quoteSubmissionInFlight;return;}
+  const notice=$('turnstile-notice');
   if(!cfg.turnstileSiteKey){
    notice.hidden=false;
    notice.textContent='Las cotizaciones en línea aún no están habilitadas: falta activar la verificación anti-bots.';
@@ -1326,7 +1339,7 @@
    notice.hidden=true;
    notice.textContent='';
   }
-  submit.disabled=!Boolean(cfg.turnstileSiteKey&&turnstileToken);
+  submit.disabled=quoteSubmissionInFlight||!Boolean(cfg.turnstileSiteKey&&turnstileToken);
  }
  function setupTurnstile(){
   if(demo)return;
