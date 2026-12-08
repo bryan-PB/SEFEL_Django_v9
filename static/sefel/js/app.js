@@ -27,6 +27,7 @@
  let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
  let folderRequestId=0,assetUploadInFlight=false;
+ let staffPage=0,staffSearch='',staffLoadId=0;
  let syncHomeCarousel=null,refreshHomeCarouselServices=null,serviceWriteInFlight=false,editingServiceEpoch=-1;
  let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0,staffAccessEpoch=0,staffRecheckInFlight=false,lastStaffRecheck=0,lastConfirmationResendAt=0,authViewCheckId=0,signInInFlight=false,quoteSubmissionInFlight=false; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
@@ -670,13 +671,13 @@
  // Evita que una sesión revocada siga mostrando información privada en memoria.
  function clearStaffPrivateState(){
   staffAccessEpoch++;
-  registeredClientsLoadId++;
+  registeredClientsLoadId++;staffLoadId++;staffPage=0;staffSearch='';
   requests=[];projects=[];clients=[];emails=[];staffRecords=[];selectedRequest=null;
   registeredClientsPage=0;registeredClientsSearch='';
   for(const id of [
    'requests-body','stats','project-list','email-body','staff-list',
    'registered-clients-body','request-detail','registered-clients-feedback',
-   'staff-feedback','assets-list','project-feedback','service-feedback',
+   'staff-feedback','staff-directory-feedback','staff-page-label','assets-list','project-feedback','service-feedback',
    'service-admin-list','project-client','assets-project','registered-clients-page-label'
   ]){
    const el=$(id);
@@ -692,6 +693,7 @@
   }
   $('assets-file').value='';
   $('registered-clients-search').value='';
+  $('staff-search').value='';$('staff-prev').disabled=true;$('staff-next').disabled=true;
   $('request-detail').hidden=true;
  }
  // Solo revalidar al volver a la intranet, no con cada pulsación de tecla.
@@ -1406,28 +1408,29 @@
    feedback.textContent=formatError(e);
   }finally{button.disabled=false;}
  }
+
  async function fetchStaff(){
   if(!logged||staffRole!=='administrador')return;
-  const currentEpoch=staffAccessEpoch;
-  if(demo){$('staff-list').innerHTML='<p class="muted">Las invitaciones requieren conexión a Supabase.</p>';return;}
-  const result=await invokeFunction('staff-management',{action:'list'});
-  if(currentEpoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
-  staffRecords=result.usuarios||[];
-  const root=$('staff-list');
-  root.innerHTML=staffRecords.map(user=>{
-   const action=result.gestion_cuentas===true?accountButtons(user,'operador'):user.rol==='operador'?'<button type="button" class="btn btn-secondary small" data-toggle-user="'+escapeHtml(user.id)+'">'+(user.activo?'Desactivar':'Activar')+'</button>':'';
-   return '<div class="service-manager-item"><div><strong>'+escapeHtml(user.nombre)+'</strong><small>'+escapeHtml(user.correo)+' · '+escapeHtml(user.rol)+' · '+accountState(user)+'</small></div>'+action+'</div>';
-  }).join('')||'<p class="muted">Sin usuarios.</p>';
-  if(result.gestion_cuentas===true)bindAccountButtons(root,staffRecords,'operador');
-  else all('[data-toggle-user]').forEach(button=>button.addEventListener('click',async()=>{
-   const u=staffRecords.find(x=>x.id===button.dataset.toggleUser);
-   if(!u||u.rol!=='operador')return;
-   if(u.activo){if(!await confirmDestructiveAction('el acceso del operador',u.nombre,u.correo,'Se desactivará su acceso a la intranet.','Desactivar'))return;}
-   else if(!await showSefelDialog({title:'¿Activar al operador «'+u.nombre+'»?',message:'Se permitirá nuevamente su acceso.',actionLabel:'Activar acceso',kind:'info'}))return;
-   if(currentEpoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
-   button.disabled=true;
-   try{await invokeFunction('staff-management',{action:'set_active',id:u.id,activo:!u.activo});await fetchStaff();$('staff-feedback').textContent='Permiso actualizado.';}catch(e){$('staff-feedback').textContent=formatError(e);button.disabled=false;}
-  }));
+  const currentEpoch=staffAccessEpoch,seq=++staffLoadId,pageSize=10;
+  const root=$('staff-list'),feedback=$('staff-directory-feedback'),prev=$('staff-prev'),next=$('staff-next'),label=$('staff-page-label');
+  prev.disabled=true;next.disabled=true;
+  staffRecords=[];root.textContent='';label.textContent='';
+  if(demo){root.innerHTML='<p class="muted">Las invitaciones requieren conexión a Supabase.</p>';feedback.textContent='';return;}
+  feedback.textContent='Buscando personal autorizado…';
+  const params={p_search:staffSearch,p_limit:pageSize+1,p_offset:staffPage*pageSize};
+  let result;
+  try{result=await sb.rpc('list_staff_management_v3',params);}
+  catch{result={error:{message:'Comprueba tu conexión.'}};}
+  if(seq!==staffLoadId||currentEpoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
+  if(result.error){feedback.textContent='No se pudo consultar el personal autorizado. '+(result.error.code==='PGRST202'?'El directorio paginado aún no está instalado.':result.error.message||'Intenta actualizar.');return;}
+  const records=Array.isArray(result.data)?result.data:[];
+  if(!records.length&&staffPage>0){staffPage=0;return fetchStaff();}
+  staffRecords=records.slice(0,pageSize);
+  root.innerHTML=staffRecords.map(user=>'<div class="service-manager-item staff-directory-item"><div><strong>'+escapeHtml(user.nombre)+'</strong><small>'+escapeHtml(user.correo)+' · '+escapeHtml(user.rol)+' · '+accountState(user)+'</small></div>'+accountButtons(user,'operador')+'</div>').join('')||'<p class="muted">No se encontró personal con ese nombre o correo.</p>';
+  bindAccountButtons(root,staffRecords,'operador');
+  prev.disabled=staffPage===0;next.disabled=records.length<=pageSize;
+  label.textContent=staffRecords.length?'Mostrando '+(staffPage*pageSize+1)+'–'+(staffPage*pageSize+staffRecords.length):'Sin resultados';
+  feedback.textContent='Personal autorizado · máximo 10 cuentas por página.';
  }
  function validateStaffField(field){
   const input=$(field==='nombre'?'staff-name':'staff-email');
@@ -1734,7 +1737,20 @@
     if($(id).getAttribute('aria-invalid')==='true')validateStaffField(field);
    });
   }
-  $('staff-refresh').addEventListener('click',()=>fetchStaff().catch(e=>{$('staff-feedback').textContent=formatError(e);}));
+  function searchStaff(){
+   if(!logged||staffRole!=='administrador')return;
+   staffSearch=V.t($('staff-search').value).slice(0,200);staffPage=0;
+   fetchStaff().catch(e=>{if(logged&&staffRole==='administrador')$('staff-directory-feedback').textContent=formatError(e);});
+  }
+  $('staff-search-form').addEventListener('submit',event=>{event.preventDefault();searchStaff();});
+  $('staff-refresh').addEventListener('click',searchStaff);
+  for(const [id,delta] of [['staff-prev',-1],['staff-next',1]]){
+   $(id).addEventListener('click',()=>{
+    if(!logged||staffRole!=='administrador'||$(id).disabled)return;
+    staffPage=Math.max(0,staffPage+delta);
+    fetchStaff().catch(e=>{if(logged&&staffRole==='administrador')$('staff-directory-feedback').textContent=formatError(e);});
+   });
+  }
   $('registered-clients-search-form').addEventListener('submit',event=>{
    event.preventDefault();
    if(!logged||staffRole!=='administrador')return;

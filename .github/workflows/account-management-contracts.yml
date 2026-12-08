@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'docs/sql/gestion_cuentas_aislada.sql'
+      - 'docs/sql/directorio_personal_paginado.sql'
       - 'tests/sql/account-*.sql'
       - 'supabase/functions/staff-management/**'
       - 'supabase/functions/tests/account-actions.test.ts'
@@ -38,6 +39,8 @@ jobs:
       - run: psql -v ON_ERROR_STOP=1 -f tests/sql/account-fixture.sql
       - run: psql -v ON_ERROR_STOP=1 -f docs/sql/gestion_cuentas_aislada.sql
       - run: psql -v ON_ERROR_STOP=1 -f tests/sql/account-contracts.sql
+      - run: psql -v ON_ERROR_STOP=1 -f docs/sql/directorio_personal_paginado.sql
+      - run: psql -v ON_ERROR_STOP=1 -f tests/sql/account-staff-directory.sql
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
