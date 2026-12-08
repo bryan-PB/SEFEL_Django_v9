@@ -14,7 +14,7 @@ function authHarness(hash){
  let listener;
  const context={
   cfg:{supabaseUrl:'https://example.supabase.co',publishableKey:'sb_publishable_test'},
-  location:{hash,pathname:'/',search:''},URLSearchParams,sb:null,passwordFlow:null,authViewCheckId:0,
+  location:{hash,pathname:'/',search:''},URLSearchParams,sb:null,passwordFlow:null,authViewCheckId:0,signInInFlight:false,
   history:{state:null,replaceState:(_state,_unused,url)=>{calls.push('normalizar');context.location.hash=url.slice(url.indexOf('#'));}},
   setTimeout:fn=>scheduled.push(fn),
   displayAuth:()=>{calls.push('render');return Promise.resolve();},
@@ -112,4 +112,9 @@ test('los cambios de identidad invalidan verificaciones Auth anteriores',()=>{
  assert.equal(app.context.authViewCheckId,2);
  app.emit('SIGNED_OUT',null);
  assert.equal(app.context.authViewCheckId,3);
+});
+
+test('SIGNED_IN duplicado durante inicio manual no invalida la comprobación',()=>{
+ const t=authHarness('#admin');t.context.signInInFlight=true;t.emit('SIGNED_IN',{user:{id:'admin'}});t.emit('INITIAL_SESSION',{user:{id:'admin'}});assert.equal(t.context.authViewCheckId,0);assert.deepEqual(t.calls,[]);
+ t.emit('SIGNED_OUT',null);assert.equal(t.context.authViewCheckId,1);assert.deepEqual(t.calls,['render']);
 });

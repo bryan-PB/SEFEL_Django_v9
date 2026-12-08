@@ -41,7 +41,7 @@ function harness({staff=null,client=null,authUser=true}={}){
   if(!nodes.has(id))nodes.set(id,{hidden:false,textContent:''});
   return nodes.get(id);
  };
- const context={logged:false,signupOpen:false,registeredClientsLoadId:0,authViewCheckId:0,staffRole:'consulta',staffName:'',staffEmail:'',
+ const context={logged:false,signupOpen:false,registeredClientsLoadId:0,authViewCheckId:0,signInInFlight:false,staffRole:'consulta',staffName:'',staffEmail:'',
   sb:{auth:{getUser:async()=>({data:{user:authUser?{id:'user-id',email:'cliente@example.cl',email_confirmed_at:'2026-12-03T12:00:00Z',user_metadata:{}}:null},error:null})},
    from(table){
     return {select(cols){
