@@ -11,9 +11,9 @@ const djangoPage=read('core/templates/core/index.html');
 const publicConfig=read('frontend_estatico/config.js');
 const djangoConfig=read('static/sefel/js/config.js');
 
-test('Word no se ofrece hasta actualizar Edge, PostgreSQL y Storage',()=>{
+test('Word se ofrece mediante configuración después de actualizar Edge, PostgreSQL y Storage',()=>{
  for(const config of [publicConfig,djangoConfig]){
-  assert.match(config,/allowQuoteDocx:\s*false/);
+  assert.match(config,/allowQuoteDocx:\s*true/);
   assert.match(config,/quoteEmailVerification:\s*false/);
   assert.match(config,/quoteReceiptRecovery:\s*true/);
  }

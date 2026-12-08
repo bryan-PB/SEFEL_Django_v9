@@ -10,5 +10,5 @@ window.SEFEL_CONFIG = {
   quoteEmailVerification: false,
   quoteReceiptRecovery: true,
   // Mantener Word deshabilitado hasta migrar SQL, Edge y Storage juntos.
-  allowQuoteDocx: false
+  allowQuoteDocx: true
 };
