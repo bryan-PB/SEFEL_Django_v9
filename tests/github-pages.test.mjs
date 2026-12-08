@@ -9,7 +9,8 @@ const django=read('static/sefel/js/app.js');
 const turnstile=read('frontend_estatico/turnstile-config.js');
 const core=read('supabase/functions/_shared/core.ts');
 const invite=read('supabase/functions/staff-management/index.ts');
-const submit=read('supabase/functions/submit-request/index.ts');
+const submit=read('supabase/functions/submit-request/handler.ts');
+const submitEntry=read('supabase/functions/submit-request/index.ts');
 
 test('Netlify, Django y GitHub Pages mantienen un mismo flujo de autenticación',()=>{
  assert.equal(frontend,django);
@@ -31,6 +32,7 @@ test('Las cuatro funciones admiten únicamente el origen esperado de Pages',()=>
   assert.doesNotMatch(content,/'access-control-allow-origin':'\*'/);
  }
  assert.match(submit,/'bryan-pb\.github\.io'/);
+ assert.match(submitEntry,/Deno\.serve\(createSubmitHandler\(/);
 });
 
 test('Invitaciones mantienen Netlify y añaden destino GitHub Pages',()=>{
