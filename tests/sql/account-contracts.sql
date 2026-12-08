@@ -1,11 +1,11 @@
 \set ON_ERROR_STOP on
 BEGIN;
-DO $ BEGIN
+DO $$ BEGIN
  IF has_table_privilege('service_role','auth.users','SELECT') OR has_table_privilege('service_role','auth.sessions','SELECT') THEN RAISE EXCEPTION 'Fixture no reproduce permisos reales de Auth'; END IF;
  IF has_function_privilege('authenticated','public.sefel_prepare_account_action(uuid,uuid,text,text,text)','EXECUTE') OR has_function_privilege('anon','public.sefel_prepare_account_action(uuid,uuid,text,text,text)','EXECUTE') THEN RAISE EXCEPTION 'RPC expuesta'; END IF;
  IF has_table_privilege('authenticated','sefel_private.account_admin_audit','SELECT') THEN RAISE EXCEPTION 'Auditoría expuesta'; END IF;
 END $$;
-SET LOCAL ROLE service_role;
+-- Prueba interna de preparación ejecutada como propietario.
 DO $$ BEGIN
  BEGIN
   PERFORM public.sefel_prepare_account_action('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','cliente','delete');
@@ -25,7 +25,7 @@ DO $$ BEGIN
  IF public.sefel_account_allowed() OR EXISTS(SELECT 1 FROM public.cuenta_cliente) THEN RAISE EXCEPTION 'Cliente bloqueado con acceso'; END IF;
 END $$;
 RESET ROLE;
-SET LOCAL ROLE service_role;
+-- Prueba interna de preparación ejecutada como propietario.
 SELECT public.sefel_prepare_account_action('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000003','cliente','enable');
 RESET ROLE;
 SET LOCAL ROLE authenticated;
@@ -36,15 +36,15 @@ SET LOCAL ROLE authenticated;
 SELECT set_config('test.session','10000000-0000-4000-8000-000000000004',true);
 DO $$ BEGIN IF NOT public.sefel_account_allowed() OR NOT EXISTS(SELECT 1 FROM public.cuenta_cliente) THEN RAISE EXCEPTION 'Sesión nueva bloqueada'; END IF; END $$;
 RESET ROLE;
-SET LOCAL ROLE service_role;
-DO $ DECLARE v text; BEGIN
+-- Prueba interna de preparación ejecutada como propietario.
+DO $$ DECLARE v text; BEGIN
  FOREACH v IN ARRAY ARRAY[NULL::text,'','otro@example.test','operador@example.tes'] LOOP
   BEGIN
    PERFORM public.sefel_prepare_account_action('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','operador','delete',v);
    RAISE EXCEPTION 'Confirmación incorrecta aceptada';
   EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  END LOOP;
-END $;
+END $$;
 SELECT public.sefel_prepare_account_action('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','operador','delete','operador@example.test');
 DO $$ BEGIN
  BEGIN
@@ -61,4 +61,31 @@ DO $$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.historial_estado WHERE administrador_id IS NULL AND actor_eliminado_nombre='Operador') THEN RAISE EXCEPTION 'Historial perdido'; END IF;
  IF (SELECT count(*) FROM sefel_private.account_admin_audit)<>3 THEN RAISE EXCEPTION 'Auditoría incorrecta'; END IF;
 END $$;
+
+SET LOCAL ROLE service_role;
+SELECT public.sefel_begin_account_action('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000004','cliente','disable',NULL,'40000000-0000-4000-8000-000000000001');
+DO $fn$ BEGIN
+ BEGIN
+  PERFORM public.sefel_begin_account_action('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000004','cliente','enable',NULL,'40000000-0000-4000-8000-000000000002');
+  RAISE EXCEPTION 'Operaciones concurrentes permitidas';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+END $fn$;
+SELECT public.sefel_finish_account_action('00000000-0000-4000-8000-000000000004','40000000-0000-4000-8000-000000000001',true);
+RESET ROLE;
+DO $fn$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM sefel_private.account_admin_audit WHERE operation_id='40000000-0000-4000-8000-000000000001' AND outcome='completed') THEN RAISE EXCEPTION 'Resultado no auditado'; END IF;
+END $fn$;
+INSERT INTO storage.objects VALUES('50000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000004',NULL);
+SET LOCAL ROLE service_role;
+DO $fn$ BEGIN
+ BEGIN
+  PERFORM public.sefel_begin_account_action('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000004','cliente','delete','otra@example.test','40000000-0000-4000-8000-000000000003');
+  RAISE EXCEPTION 'Eliminación de propietario permitida';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+END $fn$;
+RESET ROLE;
+DO $fn$ BEGIN
+ IF EXISTS(SELECT 1 FROM sefel_private.account_guard WHERE user_id='00000000-0000-4000-8000-000000000004' AND deletion_pending) THEN RAISE EXCEPTION 'Preparación no revertida'; END IF;
+ IF has_function_privilege('authenticated','public.sefel_begin_account_action(uuid,uuid,text,text,text,uuid)','EXECUTE') OR has_function_privilege('service_role','public.sefel_prepare_account_action(uuid,uuid,text,text,text)','EXECUTE') THEN RAISE EXCEPTION 'Bypass de serialización'; END IF;
+END $fn$;
 ROLLBACK;

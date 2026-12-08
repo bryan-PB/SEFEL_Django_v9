@@ -91,7 +91,7 @@ ALTER TABLE public.administrador ADD CONSTRAINT administrador_id_fkey
 -- Uso exclusivo de una Edge Function que verifica el JWT y el actor.
 -- No realiza DELETE de Auth: primero bloquea, la Edge deberá usar Auth Admin API.
 CREATE OR REPLACE FUNCTION public.sefel_prepare_account_action(p_actor uuid,p_target uuid,p_kind text,p_action text,p_confirmation text DEFAULT NULL)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_role text; v_pending boolean; v_email text;
 BEGIN
  IF p_actor IS NULL OR p_target IS NULL OR p_actor=p_target
@@ -128,4 +128,47 @@ END
 $$;
 REVOKE ALL ON FUNCTION public.sefel_prepare_account_action(uuid,uuid,text,text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.sefel_prepare_account_action(uuid,uuid,text,text,text) TO service_role;
+
+-- Serializa la preparación, ejecución externa y finalización por cuenta.
+ALTER TABLE sefel_private.account_guard ADD COLUMN IF NOT EXISTS operation_id uuid,
+ ADD COLUMN IF NOT EXISTS operation_action text;
+ALTER TABLE sefel_private.account_admin_audit ADD COLUMN IF NOT EXISTS operation_id uuid,
+ ADD COLUMN IF NOT EXISTS outcome text NOT NULL DEFAULT 'prepared';
+CREATE OR REPLACE FUNCTION public.sefel_begin_account_action(p_actor uuid,p_target uuid,p_kind text,p_action text,p_confirmation text,p_operation uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+BEGIN
+ IF p_operation IS NULL THEN RAISE EXCEPTION 'Operación inválida' USING ERRCODE='22023'; END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(p_target::text));
+ IF EXISTS(SELECT 1 FROM sefel_private.account_guard WHERE user_id=p_target AND operation_id IS NOT NULL)
+ THEN RAISE EXCEPTION 'Otra operación pendiente de revisión' USING ERRCODE='55000'; END IF;
+ PERFORM public.sefel_prepare_account_action(p_actor,p_target,p_kind,p_action,p_confirmation);
+ -- Si la cuenta posee objetos, la transacción completa se revierte. No borrar archivos.
+ IF p_action='delete' AND EXISTS(SELECT 1 FROM storage.objects WHERE owner=p_target OR owner_id=p_target::text)
+ THEN RAISE EXCEPTION 'Cuenta con archivos propios; requiere revisión administrativa' USING ERRCODE='55000'; END IF;
+ UPDATE sefel_private.account_guard SET operation_id=p_operation,operation_action=p_action,blocked=true WHERE user_id=p_target;
+ IF p_kind='operador' THEN UPDATE public.administrador SET activo=false WHERE id=p_target AND rol='operador'; END IF;
+ UPDATE sefel_private.account_admin_audit SET operation_id=p_operation
+ WHERE id=(SELECT id FROM sefel_private.account_admin_audit WHERE actor_id=p_actor AND target_id=p_target AND operation_id IS NULL ORDER BY created_at DESC,id DESC LIMIT 1);
+END;
+$fn$;
+CREATE OR REPLACE FUNCTION public.sefel_finish_account_action(p_target uuid,p_operation uuid,p_success boolean)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE v_action text;
+BEGIN
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(p_target::text));
+ SELECT operation_action INTO v_action FROM sefel_private.account_guard WHERE user_id=p_target AND operation_id=p_operation;
+ IF v_action IS NULL OR p_success IS NULL THEN RAISE EXCEPTION 'Operación no encontrada' USING ERRCODE='55000'; END IF;
+ IF p_success AND v_action='delete' AND EXISTS(SELECT 1 FROM auth.users WHERE id=p_target)
+ THEN RAISE EXCEPTION 'Auth no ha eliminado la cuenta' USING ERRCODE='55000'; END IF;
+ UPDATE sefel_private.account_guard SET blocked=NOT(p_success AND v_action='enable'),session_after=clock_timestamp(),
+ operation_id=NULL,operation_action=NULL WHERE user_id=p_target;
+ IF v_action='enable' AND p_success THEN UPDATE public.administrador SET activo=true WHERE id=p_target AND rol='operador'; END IF;
+ UPDATE sefel_private.account_admin_audit SET outcome=CASE WHEN p_success THEN 'completed' ELSE 'failed_blocked' END WHERE operation_id=p_operation AND target_id=p_target;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.sefel_begin_account_action(uuid,uuid,text,text,text,uuid),public.sefel_finish_account_action(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.sefel_begin_account_action(uuid,uuid,text,text,text,uuid),public.sefel_finish_account_action(uuid,uuid,boolean) TO service_role;
+-- La RPC anterior queda interna: impide saltarse la serialización desde Edge.
+REVOKE EXECUTE ON FUNCTION public.sefel_prepare_account_action(uuid,uuid,text,text,text) FROM service_role;
+
 COMMIT;
