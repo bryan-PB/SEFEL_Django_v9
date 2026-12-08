@@ -14,7 +14,8 @@ CREATE TABLE public.historial_estado(id uuid PRIMARY KEY,administrador_id uuid R
 ALTER TABLE public.cuenta_cliente ENABLE ROW LEVEL SECURITY;
 CREATE POLICY own ON public.cuenta_cliente FOR ALL TO authenticated USING(user_id=auth.uid()) WITH CHECK(user_id=auth.uid());
 GRANT USAGE ON SCHEMA auth TO authenticated,service_role;
-GRANT SELECT ON auth.users,auth.sessions TO service_role;
+-- Reproducir los permisos reales: service_role no puede leer auth.users ni auth.sessions.
+REVOKE ALL ON auth.users,auth.sessions FROM service_role;
 GRANT ALL ON public.administrador,public.cuenta_cliente,public.solicitud,public.historial_estado TO service_role;
 GRANT SELECT,INSERT ON public.cuenta_cliente TO authenticated;
 CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT EXISTS(SELECT 1 FROM public.administrador WHERE id=auth.uid() AND activo AND rol='administrador') $$;

@@ -1,6 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
-DO $$ BEGIN
+DO $ BEGIN
+ IF has_table_privilege('service_role','auth.users','SELECT') OR has_table_privilege('service_role','auth.sessions','SELECT') THEN RAISE EXCEPTION 'Fixture no reproduce permisos reales de Auth'; END IF;
  IF has_function_privilege('authenticated','public.sefel_prepare_account_action(uuid,uuid,text,text,text)','EXECUTE') OR has_function_privilege('anon','public.sefel_prepare_account_action(uuid,uuid,text,text,text)','EXECUTE') THEN RAISE EXCEPTION 'RPC expuesta'; END IF;
  IF has_table_privilege('authenticated','sefel_private.account_admin_audit','SELECT') THEN RAISE EXCEPTION 'Auditoría expuesta'; END IF;
 END $$;

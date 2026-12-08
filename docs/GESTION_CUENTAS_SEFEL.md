@@ -3,3 +3,6 @@ Solo administrador activo; objetivos operador o cliente, incluidos registros pen
 
 ## Confirmación reforzada
 La RPC exige coincidencia exacta del correo actual en Auth para la acción delete, incluso si se omite la confirmación. Se añaden casos nulo, vacío, correo distinto y error de un carácter. La interfaz reutilizará confirmDestructiveAction (dos pasos y escritura del correo). Las pruebas no efectúan eliminaciones reales. El servicio todavía requiere implementar la ejecución Auth Admin, estado de finalización y manejo de Storage antes de publicar.
+
+## Permisos reales verificados
+service_role no tiene SELECT en auth.users ni auth.sessions. La RPC de preparación se convierte en SECURITY DEFINER con search_path vacío, nombres cualificados, comprobaciones de actor/objetivo y EXECUTE exclusivo service_role. La fixture reproduce la ausencia de acceso directo. No se otorgan permisos generales a Auth. La Edge existente usa una versión anterior de core.ts; conservar y revisar dependencias antes del despliegue. Pendiente gestión de concurrencia de operaciones externas, ban/revocación y recuperación ante fallos de Auth/Storage.

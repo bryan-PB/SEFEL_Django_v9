@@ -91,7 +91,7 @@ ALTER TABLE public.administrador ADD CONSTRAINT administrador_id_fkey
 -- Uso exclusivo de una Edge Function que verifica el JWT y el actor.
 -- No realiza DELETE de Auth: primero bloquea, la Edge deberá usar Auth Admin API.
 CREATE OR REPLACE FUNCTION public.sefel_prepare_account_action(p_actor uuid,p_target uuid,p_kind text,p_action text,p_confirmation text DEFAULT NULL)
-RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
 DECLARE v_role text; v_pending boolean; v_email text;
 BEGIN
  IF p_actor IS NULL OR p_target IS NULL OR p_actor=p_target
