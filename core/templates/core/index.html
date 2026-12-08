@@ -178,8 +178,15 @@
 </div></div>
 <div class="admin-content" hidden id="tab-usuarios"><div class="two-panels">
 <div class="card"><h3>Personal autorizado</h3><p class="muted">La gestión de operadores está reservada al administrador.</p>
+<form id="staff-search-form" class="registered-clients-search staff-directory-search" role="search">
+<label class="sr-only" for="staff-search">Buscar personal autorizado por nombre o correo</label>
+<input id="staff-search" type="search" maxlength="200" autocomplete="off" placeholder="Buscar nombre o correo">
+<button class="btn btn-secondary small" type="submit">Buscar</button>
+<button id="staff-refresh" class="btn btn-secondary small" type="button">Actualizar</button>
+</form>
+<p id="staff-directory-feedback" class="field-help" role="status" aria-live="polite"></p>
 <p id="staff-feedback" class="field-help" role="status"></p><div id="staff-list" class="service-manager-list"></div>
-<button id="staff-refresh" class="btn btn-secondary small" type="button">Actualizar lista</button></div>
+<div class="registered-clients-pagination"><span id="staff-page-label" class="field-help"></span><div class="registered-clients-page-buttons"><button id="staff-prev" class="btn btn-secondary small" type="button" disabled>Anterior</button><button id="staff-next" class="btn btn-secondary small" type="button" disabled>Siguiente</button></div></div></div>
 <div class="card"><h3>Invitar operador</h3><p class="muted">La invitación se envía a un correo real y permite crear una contraseña propia.</p>
 <form id="staff-invite-form" novalidate><div class="field"><label for="staff-name">Nombre completo</label><input id="staff-name" type="text" autocomplete="name" required maxlength="120" minlength="5" aria-describedby="staff-name-error"><span class="field-error" id="staff-name-error" data-staff-error="nombre" role="status"></span></div>
 <div class="field"><label for="staff-email">Correo del operador</label><input id="staff-email" type="email" autocomplete="email" required maxlength="200" aria-describedby="staff-email-error"><span class="field-error" id="staff-email-error" data-staff-error="correo" role="status"></span></div>
