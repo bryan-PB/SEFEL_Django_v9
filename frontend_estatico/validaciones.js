@@ -92,12 +92,14 @@ function fakeQuoteEmail(value){const [local,domain]=String(value??'').trim().toL
     if(words.length>=3 && words.every(w=>w.length<=2))return true;
     return false;
   };
+  const uniqueNameKey = raw => String(raw??'').normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   const projectDuplicate=(candidate,entries,ignoreId=null)=>{
-    const normalize=v=>t(v).toLocaleLowerCase('es-CL').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-    return entries.some(p=>p.id!==ignoreId && normalize(p.nombre)===normalize(candidate.nombre)
-      && normalize(p.comuna)===normalize(candidate.comuna)
-      && String(p.cliente_id||'')===String(candidate.cliente_id||''));
+    const key=uniqueNameKey(candidate.nombre);
+    const original=entries.find(p=>p.id===ignoreId);
+    if(original&&uniqueNameKey(original.nombre)===key)return false;
+    return entries.some(p=>p.id!==ignoreId&&uniqueNameKey(p.nombre)===key);
   };
+  const assetDuplicate=(name,entries)=>entries.some(a=>uniqueNameKey(a.nombre||a.descripcion||'')===uniqueNameKey(name));
   const description = (raw,{minimum=20,words=3,maximum=4000,label='descripción'}={}) => {
     const s=t(raw);
     if(s.length<minimum || s.length>maximum || letters(s)<8 || wordCount(s)<words)
@@ -187,6 +189,6 @@ function fakeQuoteEmail(value){const [local,domain]=String(value??'').trim().toL
     }
     return null;
   }
-  root.SEFEL_VALIDATORS={t,letters,name,clientName,email,quoteEmail,confirmEmail,phone,normalizePhone,formatPhone,title,company,description,service,lowQuality,projectDuplicate,verifyFile};
+  root.SEFEL_VALIDATORS={t,letters,name,clientName,email,quoteEmail,confirmEmail,phone,normalizePhone,formatPhone,title,company,description,service,lowQuality,projectDuplicate,uniqueNameKey,assetDuplicate,verifyFile};
   if(typeof module==='object'&&module.exports)module.exports=root.SEFEL_VALIDATORS;
 })(typeof window!=='undefined'?window:globalThis);
