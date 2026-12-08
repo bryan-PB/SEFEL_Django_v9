@@ -1,0 +1,45 @@
+name: SEFEL Quote Receipt Contracts
+on:
+  pull_request:
+    paths:
+      - 'docs/sql/recuperacion_cotizacion_aislada.sql'
+      - 'tests/sql/**'
+      - '.github/workflows/quote-receipt-contracts.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  postgres-contracts:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sefel_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sefel_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 8
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: sefel_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar base efímera de pruebas
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/receipt-fixture.sql
+      - name: Aplicar dos veces la propuesta SQL
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/sql/recuperacion_cotizacion_aislada.sql
+          psql -v ON_ERROR_STOP=1 -f docs/sql/recuperacion_cotizacion_aislada.sql
+      - name: Comprobar dos peticiones concurrentes
+        run: bash tests/sql/receipt-concurrency.sh
+      - name: Verificar permisos y recuperación
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/receipt-contracts.sql
