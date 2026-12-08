@@ -5,6 +5,21 @@
   const letters = s => (t(s).match(/\p{L}/gu) || []).length;
   const uniqueLetters = s => new Set((t(s).match(/\p{L}/gu) || []).map(c=>c.toLocaleLowerCase('es-CL'))).size;
   const wordCount = s => (t(s).match(/[\p{L}\p{N}]+/gu) || []).filter(w=>/[\p{L}]/u.test(w)).length;
+// Reglas conservadoras para detectar relleno evidente, no verificar identidades.
+const fillerWords=new Set(['caca','popo','asdf','qwer','zxcv','sdfgh','hjkl']);
+function contentTokens(value){return String(value??'').normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];}
+function noisyWord(word){
+ if(!/^[a-z]{8,}$/.test(word))return false;
+ const distinct=new Set(word).size,pairs=Array.from({length:word.length-1},(_,i)=>word.slice(i,i+2));
+ return distinct<=5&&distinct/word.length<=0.5&&new Set(pairs).size/pairs.length<=0.7;
+}
+function obviousNoise(value){
+ const tokens=contentTokens(value).filter(w=>/\p{L}/u.test(w)),long=tokens.filter(w=>w.length>=8);
+ return long.length>=2&&long.length>=tokens.length/2&&long.filter(noisyWord).length>=Math.ceil(long.length*0.75);
+}
+function fakeName(value){const t=contentTokens(value);return t.length>=2&&t.every(w=>fillerWords.has(w)||noisyWord(w));}
+function fakeCompany(value){const t=contentTokens(value).filter(w=>!['spa','ltda','limitada','sa','eirl','s','a'].includes(w));return t.length>0&&t.every(w=>fillerWords.has(w)||noisyWord(w));}
+function fakeQuoteEmail(value){const [local,domain]=String(value??'').trim().toLowerCase().split('@');return !!domain&&fillerWords.has(local.split('+')[0])&&fillerWords.has(domain.split('.')[0]);}
   const name = raw => {
     const s=t(raw);
     if(s.length<5 || s.length>120) return 'Escribe nombre y apellido (entre 5 y 120 caracteres).';
@@ -21,7 +36,7 @@
     if(/([\p{L}])\1{3,}/iu.test(s))return 'Evita repetir una misma letra cuatro veces seguidas en tu nombre.';
     const basic=name(s);
     if(basic)return basic;
-    if(lowQuality(s))return 'Escribe tu nombre y apellido reales, sin secuencias de prueba.';
+    if(lowQuality(s)||fakeName(s))return 'Escribe tu nombre y apellido reales, sin secuencias de prueba.';
     return null;
   };
   const email = raw => {
@@ -34,6 +49,7 @@
     if(!/[a-z]{2,}$/.test(domain))return 'Revisa la terminación del dominio del correo.';
     return null;
   };
+  const quoteEmail = raw => email(raw)||(fakeQuoteEmail(raw)?'Revisa el correo: parece contener datos de relleno.':null);
   const confirmEmail = (first,second) => t(first).toLowerCase()===t(second).toLowerCase() ? null : 'Los dos correos deben coincidir.';
   const phone = raw => {
     const s=t(raw), compact=s.replace(/[\s()\-]/g,'');
@@ -55,6 +71,7 @@
     const s=t(raw);
     if(s.length<3||s.length>200||!/[\p{L}]{3,}/u.test(s)||!/^[\p{L}\p{M}\p{N} .,'’&()\-\/]+$/u.test(s))
       return 'Escribe una razón social válida que contenga letras.';
+    if(fakeCompany(s)||lowQuality(s))return 'Escribe una razón social sin contenido de relleno.';
     return null;
   };
   // Heurísticas transparentes: detectan basura evidente, sin pretender verificar la veracidad de un texto.
@@ -80,7 +97,7 @@
     if(s.length<minimum || s.length>maximum || letters(s)<8 || wordCount(s)<words)
       return `Escribe una ${label} clara, de ${minimum}–${maximum} caracteres y al menos ${words} palabras.`;
     if(/[<>\\{}]/.test(s))return 'El texto incluye símbolos que no corresponden a una descripción.';
-    if(lowQuality(s))return 'Evita textos repetidos o de relleno; explica el trabajo con palabras concretas.';
+    if(lowQuality(s)||obviousNoise(s))return 'Evita textos repetidos o de relleno; explica el trabajo con palabras concretas.';
     return null;
   };
   const service = (v) => ({nombre:title(v.nombre,'servicio'),descripcion:description(v.descripcion,{minimum:20,words:3,maximum:200,label:'descripción del servicio'})});
@@ -164,6 +181,6 @@
     }
     return null;
   }
-  root.SEFEL_VALIDATORS={t,letters,name,clientName,email,confirmEmail,phone,title,company,description,service,lowQuality,projectDuplicate,verifyFile};
+  root.SEFEL_VALIDATORS={t,letters,name,clientName,email,quoteEmail,confirmEmail,phone,title,company,description,service,lowQuality,projectDuplicate,verifyFile};
   if(typeof module==='object'&&module.exports)module.exports=root.SEFEL_VALIDATORS;
 })(typeof window!=='undefined'?window:globalThis);

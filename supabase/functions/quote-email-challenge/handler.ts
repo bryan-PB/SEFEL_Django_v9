@@ -1,6 +1,6 @@
 // Endpoint público: solicitud de código para verificar buzón de una cotización de visitante.
 // Deshabilitado por defecto: requiere ENABLE_QUOTE_EMAIL_OTP=true y la RPC de staging instalada.
-import {getCors,isAllowedOrigin,clientIp,json} from '../_shared/core.ts';
+import {getCors,isAllowedOrigin,clientIp,json,validQuoteEmail} from '../_shared/core.ts';
 import {parseHostnames,isValidTurnstileResult} from '../_shared/turnstile.ts';
 import {makeEmailCode,normalizedEmail,checkEmailOtpSecret,hashEmail,hashIp,hashCode,OTP_VALIDITY_SECONDS} from '../_shared/email-otp.ts';
 import {asBase64Url,createMimeMessage} from '../mail-worker/template.ts';
@@ -57,7 +57,7 @@ export function createEmailChallengeHandler(deps:{createAdmin:()=>any;fetcher:ty
   if(!body||typeof body!=='object'||Array.isArray(body))throw Error('Body inválido');
  }catch{return json({error:'Solicitud mal formada.'},400,cors);}
  const correo=normalizedEmail(body.correo);
- if(!correo)return json({error:'Escribe un correo con formato válido.'},422,cors);
+ if(!correo||!validQuoteEmail(correo))return json({error:'Revisa el correo: formato incorrecto o datos de relleno.',fields:{correo:'Ingresa tu correo real.'}},422,cors);
  if(Deno.env.get('REQUIRE_TURNSTILE')!=='true')
   return json({error:'Verificación anti-bots no habilitada.'},503,cors);
  const captchaSecret=Deno.env.get('TURNSTILE_SECRET');
