@@ -13,7 +13,7 @@ test('build de producción conserva modo live y deja deshabilitadas migraciones 
  assert.ok(/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(c.supabaseUrl));
  assert.match(c.publishableKey,/^sb_publishable_/);
  assert.equal(c.quoteEmailVerification,false);
- assert.equal(c.quoteReceiptRecovery,false);
+ assert.equal(c.quoteReceiptRecovery,true);
  assert.equal(c.allowQuoteDocx,false);
 });
 

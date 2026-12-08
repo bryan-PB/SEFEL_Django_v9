@@ -15,7 +15,7 @@ test('Word no se ofrece hasta actualizar Edge, PostgreSQL y Storage',()=>{
  for(const config of [publicConfig,djangoConfig]){
   assert.match(config,/allowQuoteDocx:\s*false/);
   assert.match(config,/quoteEmailVerification:\s*false/);
-  assert.match(config,/quoteReceiptRecovery:\s*false/);
+  assert.match(config,/quoteReceiptRecovery:\s*true/);
  }
  for(const html of [page,djangoPage]){
   const quoteInput=html.match(/<input[^>]*id="req-files"[^>]*>/)?.[0];

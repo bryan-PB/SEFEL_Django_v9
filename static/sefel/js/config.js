@@ -8,7 +8,7 @@ window.SEFEL_CONFIG = {
   publishableKey: 'sb_publishable_lsCahSTXoTwQoC3NlBPY1g_1-LTYQdo',
   turnstileSiteKey: '',
   quoteEmailVerification: false,
-  quoteReceiptRecovery: false,
+  quoteReceiptRecovery: true,
   // Mantener Word deshabilitado hasta migrar SQL, Edge y Storage juntos.
   allowQuoteDocx: false
 };
