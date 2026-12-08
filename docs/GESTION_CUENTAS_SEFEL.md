@@ -12,3 +12,6 @@ Se corrigen delimitadores SQL; se serializa cada acción por cuenta con identifi
 
 ## Interfaz y directorios
 Se añaden listados v3 de clientes y v2 de personal con estado y revisión, restringidos a admin. Botones de gestión solo si el servidor anuncia soporte; confirmación de eliminación en dos pasos devuelve el texto escrito, que SQL contrasta con Auth. Se bloquea lectura propia de personal con sesión revocada y se preserva historial bajo el rol Auth. Pendiente aprobar CI, verificar políticas/rutas Edge adicionales, migración productiva, despliegue y prueba controlada. No se ha modificado producción.
+
+## Regresión de compatibilidad
+Las pruebas de directorio legado ahora reproducen PGRST202 para v3 no instalada; se conserva fallback v2 y v1, sin acciones destructivas para registros legados. Las pruebas SQL y Deno de e9584e6 aprobaron; frontend detectó dos fixtures antiguas, corregidas sin retirar sus afirmaciones de compatibilidad.
