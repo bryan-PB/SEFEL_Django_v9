@@ -27,16 +27,17 @@
  let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
  let folderRequestId=0,assetUploadInFlight=false;
- let syncHomeCarousel=null;
+ let syncHomeCarousel=null,refreshHomeCarouselServices=null,serviceWriteInFlight=false,editingServiceEpoch=-1;
  let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0,staffAccessEpoch=0,staffRecheckInFlight=false,lastStaffRecheck=0,lastConfirmationResendAt=0,authViewCheckId=0,signInInFlight=false,quoteSubmissionInFlight=false; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
  function currentServices(){return demo?data.services:liveServices;}
  function refreshServiceCatalog(){
   const items=currentServices().filter(x=>x.activo&&!Object.values(V.service(x)).some(Boolean));
-  for(const item of items)serviceNames[item.id]=item.nombre;
+  for(const item of currentServices())serviceNames[item.id]=item.nombre;
+  if(typeof refreshHomeCarouselServices==='function')refreshHomeCarouselServices(items);
   const select=$('req-service'),prior=select.value;
-  select.innerHTML=items.map(s=>`<option value="${escapeHtml(s.id)}">${escapeHtml(s.nombre)}</option>`).join('');
+  select.innerHTML='<option value="">'+(items.length?'Selecciona un servicio':'No hay servicios disponibles')+'</option>'+items.map(s=>`<option value="${escapeHtml(s.id)}">${escapeHtml(s.nombre)}</option>`).join('');
   if(items.some(s=>s.id===prior))select.value=prior;
   $('catalogo-servicios').innerHTML=items.map((x,i)=>`<article class="service-card"><span class="service-icon">${['▱','⚙','▤','⌁','◈'][i%5]}</span><h2>${escapeHtml(x.nombre)}</h2><p>${escapeHtml(x.descripcion||'Solicita una evaluación técnica.')}</p><button type="button" class="btn btn-secondary" data-service-catalog="${escapeHtml(x.id)}">Solicitar evaluación</button></article>`).join('');
   all('[data-service-catalog]').forEach(b=>b.addEventListener('click',()=>{$('req-service').value=b.dataset.serviceCatalog;showView('cotizar');}));
@@ -45,12 +46,12 @@
  async function fetchLiveServices(){
   if(demo||!sb)return;
   const {data:items,error}=await sb.from('servicio').select('id,nombre,descripcion,activo').order('orden',{ascending:true});
-  if(error){console.warn('Catálogo de servicios: requiere migración v10.1',error.message);return;}
+  if(error){console.warn('Catálogo de servicios: no se pudo actualizar',error.message);return false;}
   liveServices=(items||[]).map(row=>({
    id:row.id,nombre:row.nombre,descripcion:row.descripcion||serviceDescriptions[row.id]||'',
    activo:row.activo!==false,custom:!baseServices.some(base=>base.id===row.id)
   }));
-  refreshServiceCatalog();
+  refreshServiceCatalog();return true;
  }
  function setFeedbackErrors(scope, errors, selectors){
   for(const [key,selector] of Object.entries(selectors)){
@@ -73,60 +74,90 @@
   if(v.publicado&&!v.autoriza_publicacion)e.publicado='No se puede publicar sin autorización del cliente.';
   return Object.fromEntries(Object.entries(e).filter(([,m])=>!!m));
  }
+
  function renderServiceManager(){
   const box=$('service-admin-list');if(!box)return;
-  box.innerHTML=currentServices().filter(x=>x.activo).map(s=>{
-   const invalid=Object.values(V.service(s)).some(Boolean);
-   return `<div class="service-manager-item"><div><strong>${escapeHtml(s.nombre)}</strong>${invalid?'<span class="tag-invalid">Necesita revisión</span>':''}<small>${escapeHtml(s.descripcion)}</small></div>${s.custom&&staffRole==='administrador'?`<div class="service-actions"><button class="btn btn-secondary small" type="button" data-edit-service="${escapeHtml(s.id)}">Editar</button><button class="btn btn-secondary small" type="button" data-delete-service="${escapeHtml(s.id)}">Quitar</button></div>`:'<span class="tag-preview">Servicio base</span>'}</div>`;
-  }).join('');
-  all('[data-delete-service]').forEach(btn=>btn.addEventListener('click',async()=>{
-   if(staffRole!=='administrador')return;
-   const x=currentServices().find(x=>x.id===btn.dataset.deleteService);if(!x||!x.custom)return;
-   if(!await confirmDestructiveAction('el servicio',x.nombre,x.nombre,'Se desactivará en el catálogo público; las cotizaciones anteriores conservarán el servicio asociado.','Desactivar'))return;
-   if(demo){x.activo=false;persist();}
-   else {const {error}=await sb.from('servicio').update({activo:false}).eq('id',x.id);if(error){$('service-feedback').textContent='No se pudo desactivar: '+error.message;return;}await fetchLiveServices();}
-   cancelServiceEdit();refreshServiceCatalog();$('service-feedback').textContent='Servicio desactivado. Los registros históricos se conservan.';
-  }));
+  if(!logged||staffRole!=='administrador'){box.textContent='';return;}
+  if(editingServiceId&&editingServiceEpoch!==staffAccessEpoch)cancelServiceEdit();
+  box.innerHTML=currentServices().map(s=>{
+   const invalid=Object.values(V.service(s)).some(Boolean),id=escapeHtml(s.id);
+   return '<div class="service-manager-item"><div><strong>'+escapeHtml(s.nombre)+'</strong> '+(s.activo?'<span class="badge green">Activo</span>':'<span class="tag-preview">Retirado</span>')+(invalid?'<span class="tag-invalid">Necesita revisión</span>':'')+'<small>'+escapeHtml(s.descripcion)+'</small></div><div class="service-actions"><button class="btn btn-secondary small" type="button" data-edit-service="'+id+'">Editar</button>'+(s.activo?'<button class="btn btn-secondary small" type="button" data-delete-service="'+id+'">Eliminar</button>':'<button class="btn btn-secondary small" type="button" data-restore-service="'+id+'">Reactivar</button>')+'</div></div>';
+  }).join('')||'<p class="muted">No hay servicios registrados.</p>';
+  all('[data-delete-service]').forEach(btn=>btn.addEventListener('click',()=>changeServiceStatus(btn.dataset.deleteService,false)));
+  all('[data-restore-service]').forEach(btn=>btn.addEventListener('click',()=>changeServiceStatus(btn.dataset.restoreService,true)));
   all('[data-edit-service]').forEach(btn=>btn.addEventListener('click',()=>{
-   if(!logged||staffRole!=='administrador')return;
-   const x=currentServices().find(x=>x.id===btn.dataset.editService);if(!x||!x.custom)return;
-   editingServiceId=x.id;$('service-new-name').value=x.nombre;$('service-new-desc').value=x.descripcion;
-   $('service-save-button').textContent='Guardar correcciones';$('service-cancel-edit').hidden=false;
-   $('service-feedback').textContent='Corrige y guarda este servicio. Los registros antiguos sin validar no se muestran en el formulario de cotización.';
+   if(!logged||staffRole!=='administrador'||serviceWriteInFlight)return;
+   const x=currentServices().find(x=>x.id===btn.dataset.editService);if(!x)return;
+   editingServiceId=x.id;editingServiceEpoch=staffAccessEpoch;
+   $('service-new-name').value=x.nombre;$('service-new-desc').value=x.descripcion;
+   $('service-form-title').textContent='Editar servicio';$('service-save-button').textContent='Guardar cambios';$('service-cancel-edit').hidden=false;
+   $('service-feedback').textContent='Editando: '+x.nombre+'. El identificador y las cotizaciones se conservan.';
    setFeedbackErrors('service',{}, {nombre:'service-new-name',descripcion:'service-new-desc'});
    $('service-new-name').focus();
   }));
  }
+ function canManageService(epoch){return logged&&staffRole==='administrador'&&epoch===staffAccessEpoch;}
+ function serviceNameExists(name,ignoreId){
+  return currentServices().some(x=>x.id!==ignoreId&&x.activo&&V.uniqueNameKey(x.nombre)===V.uniqueNameKey(name));
+ }
+ async function changeServiceStatus(id,active){
+  if(!logged||staffRole!=='administrador'||serviceWriteInFlight)return;
+  const x=currentServices().find(s=>s.id===id);if(!x||x.activo===active)return;
+  const epoch=staffAccessEpoch;serviceWriteInFlight=true;
+  try{
+   if(active){
+    if(Object.values(V.service(x)).some(Boolean)){ $('service-feedback').textContent='Corrige el nombre y descripción antes de reactivar.';return;}
+    if(serviceNameExists(x.nombre,x.id)){ $('service-feedback').textContent='Ya existe un servicio activo con ese nombre. Edítalo antes de reactivar.';return;}
+    if(!await showSefelDialog({title:'¿Reactivar «'+x.nombre+'»?',message:'Volverá a estar disponible para nuevas cotizaciones.',actionLabel:'Reactivar',kind:'info'}))return;
+   }else if(!await confirmDestructiveAction('el servicio',x.nombre,x.nombre,'Se retirará del catálogo público, formulario de cotización y portada cuando corresponda. Las cotizaciones existentes conservarán su referencia. Podrás reactivarlo.','Eliminar del catálogo'))return;
+   if(!canManageService(epoch))return;
+   await saveServiceRecord(x.id,{activo:active},epoch);
+   if(!canManageService(epoch))return;
+   cancelServiceEdit();
+   $('service-feedback').textContent=active?'Servicio reactivado.':'Servicio eliminado del catálogo. Las cotizaciones se conservan.';
+  }catch(e){if(canManageService(epoch))$('service-feedback').textContent=formatError(e);}
+  finally{serviceWriteInFlight=false;}
+ }
  function cancelServiceEdit(){
-  editingServiceId=null;$('service-add-form').reset();
-  $('service-save-button').textContent='Agregar al catálogo';$('service-cancel-edit').hidden=true;
+  editingServiceId=null;editingServiceEpoch=-1;$('service-add-form').reset();
+  $('service-form-title').textContent='Agregar servicio';$('service-save-button').textContent='Agregar al catálogo';$('service-cancel-edit').hidden=true;
   setFeedbackErrors('service',{}, {nombre:'service-new-name',descripcion:'service-new-desc'});
  }
+ async function saveServiceRecord(id,changes,epoch){
+  if(!canManageService(epoch))throw new Error('Sesión administrativa no autorizada.');
+  if(demo){
+   if(id){const existing=data.services.find(x=>x.id===id);if(!existing)throw new Error('Servicio no encontrado.');Object.assign(existing,changes);}
+   else data.services.push({id:'servicio_'+crypto.randomUUID().slice(0,8),...changes,activo:true,custom:true});
+   persist();refreshServiceCatalog();return;
+  }
+  const target=id||'servicio_'+crypto.randomUUID().replace(/-/g,'').slice(0,16);
+  const op=id?sb.from('servicio').update(changes).eq('id',id):sb.from('servicio').insert({id:target,...changes,orden:100,activo:true});
+  const {data:saved,error}=await op.select('id').single();
+  if(error||saved?.id!==target)throw new Error(error?.code==='23505'?'Ya existe un servicio con ese nombre.':'No se pudo confirmar el cambio. Comprueba tus permisos y actualiza la lista.');
+  if(!canManageService(epoch))return;
+  if(id){const existing=liveServices.find(x=>x.id===id);if(existing)Object.assign(existing,changes);}
+  else liveServices.push({id:target,...changes,activo:true,custom:true});
+  refreshServiceCatalog();
+  if(!await fetchLiveServices())throw new Error('El cambio se guardó, pero no se pudo recargar el catálogo completo. Actualiza la página antes de repetirlo.');
+ }
  async function addService(event){
-  event.preventDefault();$('service-feedback').textContent='';
-  if(!logged||staffRole!=='administrador')return;
+  event.preventDefault();
+  if(!logged||staffRole!=='administrador'||serviceWriteInFlight)return;
+  $('service-feedback').textContent='';
+  const epoch=staffAccessEpoch,id=editingServiceId;
+  if(id&&editingServiceEpoch!==epoch){cancelServiceEdit();$('service-feedback').textContent='La sesión cambió. Selecciona nuevamente el servicio.';return;}
   const name=V.t($('service-new-name').value),description=V.t($('service-new-desc').value);
   const errors=Object.fromEntries(Object.entries(V.service({nombre:name,descripcion:description})).filter(([,m])=>!!m));
-  if(currentServices().some(x=>x.id!==editingServiceId&&x.nombre.toLocaleLowerCase('es')===name.toLocaleLowerCase('es')&&x.activo))
-   errors.nombre='Ya existe otro servicio activo con ese nombre.';
-  if(Object.keys(errors).length){setFeedbackErrors('service',errors,{nombre:'service-new-name',descripcion:'service-new-desc'});$('service-feedback').textContent='No se guardó el servicio: corrige los campos marcados.';return;}
-  setFeedbackErrors('service',{}, {nombre:'service-new-name',descripcion:'service-new-desc'});
-  if(demo){
-   if(editingServiceId){
-    const existing=data.services.find(x=>x.id===editingServiceId&&x.custom);if(!existing)return;
-    Object.assign(existing,{nombre:name,descripcion:description});
-   }else data.services.push({id:'servicio_'+crypto.randomUUID().slice(0,8),nombre:name,descripcion:description,activo:true,custom:true});
-   persist();
-  }else{
-   const op=editingServiceId
-    ?sb.from('servicio').update({nombre:name,descripcion:description}).eq('id',editingServiceId)
-    :sb.from('servicio').insert({id:'servicio_'+crypto.randomUUID().replace(/-/g,'').slice(0,16),nombre:name,descripcion:description,orden:100,activo:true});
-   const {error}=await op;
-   if(error){$('service-feedback').textContent='No se pudo guardar. Revisa permisos y migración v10.1: '+error.message;return;}
-   await fetchLiveServices();
-  }
-  const wasEditing=!!editingServiceId;cancelServiceEdit();refreshServiceCatalog();
-  $('service-feedback').textContent=wasEditing?'Servicio actualizado correctamente.':'Servicio agregado al catálogo.';
+  if(serviceNameExists(name,id))errors.nombre='Ya existe otro servicio activo con ese nombre.';
+  setFeedbackErrors('service',errors,{nombre:'service-new-name',descripcion:'service-new-desc'});
+  if(Object.keys(errors).length){$('service-feedback').textContent='No se guardó el servicio: corrige los campos marcados.';return;}
+  const button=$('service-save-button');serviceWriteInFlight=true;button.disabled=true;
+  try{
+   await saveServiceRecord(id,{nombre:name,descripcion:description},epoch);
+   if(!canManageService(epoch))return;
+   cancelServiceEdit();$('service-feedback').textContent=id?'Servicio actualizado correctamente.':'Servicio agregado al catálogo.';
+  }catch(e){if(canManageService(epoch))$('service-feedback').textContent=formatError(e);}
+  finally{serviceWriteInFlight=false;button.disabled=!logged||staffRole!=='administrador';}
  }
  function setRoleControls(){
   const admin=staffRole==='administrador';
@@ -1512,28 +1543,30 @@
  function initHomeCarousel(){
   const root=$('home-carousel');
   if(!root)return ()=>{};
-  const slides=[...root.querySelectorAll('.home-slide')],dots=[...root.querySelectorAll('[data-home-slide]')];
+  const slides=[...root.querySelectorAll('.home-slide')],dots=[...root.querySelectorAll('[data-home-slide]')],ctas=[...root.querySelectorAll('[data-home-service]')];
+  let available=slides.map((_,i)=>i);
   const stage=$('home-carousel-stage'),play=$('home-carousel-play'),progress=$('home-carousel-progress');
   const motion=window.matchMedia('(prefers-reduced-motion: reduce)'),delay=12000;
   let index=0,timer=null,playing=!motion.matches,hover=false,focused=false,pageActive=true;
   function sync(){
    if(timer!==null){clearTimeout(timer);timer=null;}
-   const running=playing&&!hover&&!focused&&pageActive&&!document.hidden&&currentView==='inicio'&&slides.length>1;
+   const running=playing&&!hover&&!focused&&pageActive&&!document.hidden&&currentView==='inicio'&&available.length>1;
    play.textContent=playing?'Ⅱ Pausar':'▶ Reproducir';
    play.setAttribute('aria-label',playing?'Pausar rotación automática':'Reproducir rotación automática');
    stage.setAttribute('aria-live',running?'off':'polite');
    progress.style.animation='none';
-   if(running){void progress.offsetWidth;progress.style.animation='sefelHomeCountdown 12s linear forwards';timer=setTimeout(()=>show(index+1),delay);}
+   if(running){void progress.offsetWidth;progress.style.animation='sefelHomeCountdown 12s linear forwards';timer=setTimeout(()=>step(1),delay);}
   }
   function show(next){
-   if(!slides.length)return;
-   index=(next+slides.length)%slides.length;
+   if(!available.includes(next))return;
+   index=next;
    slides.forEach((slide,i)=>{slide.hidden=i!==index;});
    dots.forEach((dot,i)=>dot.setAttribute('aria-pressed',String(i===index)));
    sync();
   }
-  $('home-carousel-prev').addEventListener('click',()=>show(index-1));
-  $('home-carousel-next').addEventListener('click',()=>show(index+1));
+  function step(direction){if(available.length)show(available[(available.indexOf(index)+direction+available.length)%available.length]);}
+  $('home-carousel-prev').addEventListener('click',()=>step(-1));
+  $('home-carousel-next').addEventListener('click',()=>step(1));
   dots.forEach((dot,i)=>dot.addEventListener('click',()=>show(i)));
   play.addEventListener('click',()=>{playing=!playing;sync();});
   root.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse'){hover=true;sync();}});
@@ -1544,13 +1577,26 @@
   window.addEventListener('pagehide',()=>{pageActive=false;sync();});
   window.addEventListener('pageshow',()=>{pageActive=true;sync();});
   motion.addEventListener?.('change',event=>{if(event.matches)playing=false;sync();});
-  root.querySelectorAll('[data-home-service]').forEach(button=>button.addEventListener('click',()=>{
+  ctas.forEach(button=>button.addEventListener('click',()=>{
    const select=$('req-service'),service=button.dataset.homeService;
    if(!Array.from(select.options).some(option=>option.value===service&&!option.disabled)){
     showView('servicios');message('Este servicio ya no está disponible. Selecciona otro del catálogo.');return;
    }
    select.value=service;showView('cotizar');
   }));
+  refreshHomeCarouselServices=items=>{
+   available=[];
+   slides.forEach((slide,i)=>{
+    const service=items.find(s=>s.id===ctas[i]?.dataset.homeService);
+    if(service){available.push(i);slide.querySelector('.home-slide-service').textContent=service.nombre;slide.querySelector('.home-slide-description').textContent=service.descripcion;dots[i].setAttribute('aria-label','Mostrar '+service.nombre);}
+    dots[i].hidden=!service;
+   });
+   root.hidden=!available.length;
+   $('home-carousel-empty').hidden=!!available.length;
+   for(const id of ['home-carousel-prev','home-carousel-next','home-carousel-play'])$(id).hidden=available.length<2;
+   available.forEach((i,n)=>{slides[i].setAttribute('aria-label',(n+1)+' de '+available.length+': '+slides[i].querySelector('.home-slide-service').textContent);slides[i].querySelector('.home-slide-number').textContent=String(n+1).padStart(2,'0')+' / '+String(available.length).padStart(2,'0');});
+   if(available.length)show(available.includes(index)?index:available[0]);else {slides.forEach(s=>s.hidden=true);sync();}
+  };
   show(0);
   return sync;
  }
