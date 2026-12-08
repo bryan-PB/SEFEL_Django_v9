@@ -162,5 +162,5 @@ begin
  return jsonb_build_object('id',p_id,'folio',v_folio);
 end $function$;
 
-REVOKE ALL ON FUNCTION public.create_request_v5(uuid,text,text,text,text,boolean,text,text,text,boolean,text,text,jsonb,text,text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.create_request_v5(uuid,text,text,text,text,boolean,text,text,text,boolean,text,text,jsonb,text,text) TO service_role;
+REVOKE ALL ON FUNCTION public.create_request_v5(uuid,text,text,text,text,text,boolean,text,text,text,boolean,text,text,jsonb,text,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.create_request_v5(uuid,text,text,text,text,text,boolean,text,text,text,boolean,text,text,jsonb,text,text) TO service_role;
