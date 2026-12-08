@@ -26,6 +26,7 @@
  const data=loadDemo();
  let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
+ let folderRequestId=0,assetUploadInFlight=false;
  let editingServiceId=null,liveServices=structuredClone(baseServices),staffRecords=[],passwordFlow=null,signupOpen=false,quoteEmailChallenge=null,quoteRequestId=crypto.randomUUID(),quoteRequestProof=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),registeredClientsPage=0,registeredClientsSearch='',registeredClientsLoadId=0,staffAccessEpoch=0,staffRecheckInFlight=false,lastStaffRecheck=0,lastConfirmationResendAt=0,authViewCheckId=0,signInInFlight=false,quoteSubmissionInFlight=false; // Solo invitación, recuperación o cambio manual; no se guarda en localStorage;
  function loadDemo(){try{const v=JSON.parse(localStorage.getItem(dbVersion));if(v&&Array.isArray(v.requests)){if(!Array.isArray(v.services))v.services=structuredClone(baseServices);return v;}return structuredClone(baseData);}catch{return structuredClone(baseData);}}
  function persist(){if(demo)localStorage.setItem(dbVersion,JSON.stringify(data));}
@@ -187,6 +188,7 @@
  }
  function showView(name){
   if(!$("view-"+name))return;
+  if(currentView==='carpeta')resetFolder(false);
   currentView=name;all('.view').forEach(e=>e.classList.toggle('shown',e.id==='view-'+name));
   all('.nav-link').forEach(e=>e.classList.toggle('active',e.dataset.view===name));
   $('header-account').classList.toggle('active',name==='admin');
@@ -476,17 +478,33 @@
   data.folderTries=0;persist();
   return {ok:true,proyecto:project,fotos:data.assets.filter(a=>a.proyecto_id===project.id&&a.kind==='foto').map(a=>({id:a.id,descripcion:a.descripcion,semana:a.semana,url:a.url||null})),documentos:data.assets.filter(a=>a.proyecto_id===project.id&&a.kind==='documento'&&a.visible_cliente).map(a=>({id:a.id,nombre:a.nombre,tipo:'Documento',url:a.url||null}))};
  }
+ function resetFolder(focus=true){
+  folderRequestId++;
+  $('folder-result').hidden=true;$('folder-result').innerHTML='';
+  $('folder-entry').hidden=false;
+  $('folder-code').value='';$('folder-error').textContent='';
+  const submit=$('folder-form').querySelector('button[type="submit"]');if(submit)submit.disabled=false;
+  if(focus){$('folder-code').focus();window.scrollTo({top:0,behavior:'auto'});}
+ }
  function renderFolder(res){
   const p=res.proyecto,photos=res.fotos||[],docs=res.documentos||[];
-  $('folder-result').innerHTML=`<div class="card"><span class="badge green">✓ Acceso de solo lectura</span><h2 style="margin-top:16px">${escapeHtml(p.nombre)}</h2><p class="muted">${escapeHtml(p.comuna||'')} · ${escapeHtml(p.estado||'')}</p><p>${escapeHtml(p.descripcion||'')}</p></div><div class="card"><h3>Fotografías de avance</h3><div class="folder-image-grid">${photos.map(x=>`<div class="folder-image">${x.url&&safeUrl(x.url)!=='#'?`<img src="${escapeHtml(safeUrl(x.url))}" alt="${escapeHtml(x.descripcion||'Avance de obra')}">`:'<div class="project-photo">▰</div>'}<p>Semana ${escapeHtml(x.semana??'—')} · ${escapeHtml(x.descripcion||'Fotografía de avance')}</p></div>`).join('')||'<p class="muted">Aún no hay fotos disponibles.</p>'}</div></div><div class="card"><h3>Documentos autorizados</h3>${docs.map(x=>`<div class="folder-document"><span>📄 ${escapeHtml(x.nombre)}</span>${x.url&&safeUrl(x.url)!=='#'?`<a href="${escapeHtml(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">Abrir documento</a>`:'<span class="muted">Vista demo, sin archivo real</span>'}</div>`).join('')||'<p class="muted">Aún no hay documentos visibles para este proyecto.</p>'}<p class="field-help">${demo?'Demostración local: no usa Storage.':'Los enlaces privados caducan 5 minutos después de la consulta.'}</p></div>`;
-  $('folder-entry').hidden=true;$('folder-result').hidden=false;
+  $('folder-result').innerHTML=`<div class="card"><div class="admin-toolbar"><span class="badge green">✓ Acceso de solo lectura</span><button class="btn btn-secondary small" type="button" id="folder-back">← Volver a ingresar código</button></div><h2 style="margin-top:16px">${escapeHtml(p.nombre)}</h2><p class="muted">${escapeHtml(p.comuna||'')} · ${escapeHtml(p.estado||'')}</p><p>${escapeHtml(p.descripcion||'')}</p></div><div class="card"><h3>Fotografías de avance</h3><div class="folder-image-grid">${photos.map(x=>`<div class="folder-image">${x.url&&safeUrl(x.url)!=='#'?`<img src="${escapeHtml(safeUrl(x.url))}" alt="${escapeHtml(x.descripcion||'Avance de obra')}">`:'<div class="project-photo">▰</div>'}<p>Semana ${escapeHtml(x.semana??'—')} · ${escapeHtml(x.descripcion||'Fotografía de avance')}</p></div>`).join('')||'<p class="muted">Aún no hay fotos disponibles.</p>'}</div></div><div class="card"><h3>Documentos autorizados</h3>${docs.map(x=>`<div class="folder-document"><span>📄 ${escapeHtml(x.nombre)}</span>${x.url&&safeUrl(x.url)!=='#'?`<a href="${escapeHtml(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">Abrir documento</a>`:'<span class="muted">Vista demo, sin archivo real</span>'}</div>`).join('')||'<p class="muted">Aún no hay documentos visibles para este proyecto.</p>'}<p class="field-help">${demo?'Demostración local: no usa Storage.':'Los enlaces privados caducan 5 minutos después de la consulta.'}</p></div>`;
+  $('folder-entry').hidden=true;$('folder-result').hidden=false;$('folder-code').value='';
+  $('folder-back').addEventListener('click',()=>resetFolder());$('folder-back').focus();
  }
  async function handleFolder(event){
   event.preventDefault();$('folder-error').textContent='';
   const code=$('folder-code').value.trim().toUpperCase();
   if(!/^[A-HJ-NP-Z2-9]{20}$/.test(code)){$('folder-error').textContent='Ingresa un código válido de 20 caracteres (sin I, O, 0 ni 1).';return;}
-  try{const result=demo?await getDemoFolder(code):await invokeFunction('project-access',{codigo:code});if(result.error)throw new Error(result.error);renderFolder(result);}
-  catch(e){$('folder-error').textContent=formatError(e);}
+  const seq=++folderRequestId;
+  const submit=$('folder-form').querySelector('button[type="submit"]');if(submit)submit.disabled=true;
+  try{
+   const result=demo?await getDemoFolder(code):await invokeFunction('project-access',{codigo:code});
+   if(seq!==folderRequestId||currentView!=='carpeta')return;
+   if(result.error)throw new Error(result.error);
+   renderFolder(result);
+  }catch(e){if(seq===folderRequestId&&currentView==='carpeta')$('folder-error').textContent=formatError(e);}
+  finally{if(seq===folderRequestId&&submit)submit.disabled=false;}
  }
  // El rol cliente depende de una fila propia protegida por RLS, NO de metadata.
  async function loadClientProfile(user){
@@ -1091,7 +1109,7 @@
   if(old)$('project-client').value=old;
  }
  function renderProjects(){
-  $('project-list').innerHTML=projects.map(p=>`<div class="project-list-item"><div><h4>${escapeHtml(p.nombre)}</h4><p>${escapeHtml(p.comuna||'—')} · ${p.publicado?'Publicado':'Privado'} ${p.autoriza_publicacion?'· autorizado':''} ${V.title(p.nombre,'proyecto')||V.description(p.descripcion,{minimum:20,words:4,maximum:2000})?'<span class="tag-invalid">Revisar información</span>':''}</p></div>${staffRole==='administrador'?`<div class="button-row"><button class="btn btn-secondary small" data-edit-project="${escapeHtml(p.id)}" type="button">Editar</button><button class="btn btn-secondary small" data-delete-project="${escapeHtml(p.id)}" type="button">Eliminar</button></div>`:''}</div>`).join('')||showEmpty('No hay proyectos todavía.');
+  $('project-list').innerHTML=projects.map(p=>`<div class="project-list-item"><div><h4>${escapeHtml(p.nombre)}</h4><p>${escapeHtml(p.comuna||'—')} · ${p.publicado?'Publicado':'Privado'} ${p.autoriza_publicacion?'· autorizado':''} ${projects.some(other=>other.id!==p.id&&V.uniqueNameKey(other.nombre)===V.uniqueNameKey(p.nombre))?'<span class="tag-invalid">Nombre duplicado · revisar</span>':''} ${V.title(p.nombre,'proyecto')||V.description(p.descripcion,{minimum:20,words:4,maximum:2000})?'<span class="tag-invalid">Revisar información</span>':''}</p></div>${staffRole==='administrador'?`<div class="button-row"><button class="btn btn-secondary small" data-edit-project="${escapeHtml(p.id)}" type="button">Editar</button><button class="btn btn-secondary small" data-delete-project="${escapeHtml(p.id)}" type="button">Eliminar</button></div>`:''}</div>`).join('')||showEmpty('No hay proyectos todavía.');
   all('[data-edit-project]').forEach(b=>b.addEventListener('click',()=>editProject(b.dataset.editProject)));
   all('[data-delete-project]').forEach(b=>b.addEventListener('click',()=>deleteProject(b.dataset.deleteProject).catch(e=>message(formatError(e)))));
  }
@@ -1136,7 +1154,7 @@
   const value={nombre:V.t($('project-name').value),region:$('project-region').value,comuna:$('project-comuna').value,descripcion:V.t($('project-description').value),ficha_tecnica:V.t($('project-spec').value),cliente_id:$('project-client').value||null,autoriza_publicacion:$('project-authorized').checked,publicado:$('project-public').checked,actualizado_en:dateNow()};
   const file=$('project-cover').files[0];
   const errors=projectErrors(value);
-  if(V.projectDuplicate(value,projects,originalId))errors.nombre='Ya existe un proyecto con el mismo nombre, comuna y cliente. Abre el existente con Editar.';
+  if(V.projectDuplicate(value,projects,originalId))errors.nombre='Ya existe un proyecto con ese nombre. Usa un nombre descriptivo distinto o edita el existente.';
   setFeedbackErrors('project',errors,{nombre:'project-name',region:'project-region',comuna:'project-comuna',descripcion:'project-description',ficha:'project-spec'});
   if(Object.keys(errors).length){$('project-feedback').textContent=errors.publicado||'No se guardó el proyecto: revisa los campos marcados.';return;}
   delete value.region;
@@ -1151,8 +1169,9 @@
     if(file){if(file.size>800000)throw new Error('Para mantener la demo ligera, la portada debe ser inferior a 800 KB. En Supabase admite 10 MB.');record.portada_ruta=await fileToDataUrl(file);}
     if(index>=0)data.projects[index]=record;else data.projects.push(record);persist();
    }else{
-    const record=originalId?{...value,id:originalId}:value;
-    const {data:saved,error}=await sb.from('proyecto').upsert(record).select('id').single();
+    // UPDATE explícito: permite editar datos de un proyecto histórico sin intentar insertarlo otra vez.
+    const operation=originalId?sb.from('proyecto').update(value).eq('id',originalId):sb.from('proyecto').insert(value);
+    const {data:saved,error}=await operation.select('id').single();
     if(error)throw error;savedId=saved.id;
     if(file){
      const ext=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg';
@@ -1164,12 +1183,12 @@
     }
    }
    resetProjectForm();await refreshDashboard();await refreshPublic();message(demo?'Proyecto guardado y actualizado en el prototipo local.':'Proyecto guardado en Supabase; el portafolio público se actualizó.','success');
-  }catch(e){$('project-feedback').textContent=formatError(e);}
+  }catch(e){$('project-feedback').textContent=e?.code==='23505'?'Ya existe un proyecto con ese nombre. Elige otro.':formatError(e);}
  }
  function fileToDataUrl(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('No se pudo leer el archivo.'));reader.readAsDataURL(file);});}
  function renderAssetProjectChoices(){
   const prior=$('assets-project').value;
-  $('assets-project').innerHTML='<option value="">Selecciona un proyecto</option>'+projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.nombre)}</option>`).join('');
+  $('assets-project').innerHTML='<option value="">Selecciona un proyecto</option>'+projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.nombre)} · ${escapeHtml(p.comuna||'Sin comuna')} · ${escapeHtml(String(p.id).slice(0,8))}</option>`).join('');
   if(prior&&projects.some(p=>p.id===prior))$('assets-project').value=prior;
   renderAssets();
  }
@@ -1188,31 +1207,47 @@
   $('assets-list').innerHTML=items.map(a=>`<div class="asset-item">📎 ${escapeHtml(a.name)} · ${a.type}</div>`).join('')||'<p class="muted">Sin archivos.</p>';
  }
  async function uploadAsset(){
-  if(staffRole!=='administrador')return;
+  if(staffRole!=='administrador'||assetUploadInFlight)return;
   const id=$('assets-project').value,kind=$('assets-kind').value,file=$('assets-file').files[0];
   if(!id||!file){message('Selecciona un proyecto y un archivo.');return;}
   if(file.size>10485760||file.size===0||!['image/jpeg','image/png','application/pdf'].includes(file.type)){message('El archivo debe ser JPG, PNG o PDF y pesar como máximo 10 MB.');return;}
   if(kind==='foto'&&file.type==='application/pdf'){message('Una fotografía de avance debe ser JPG o PNG.');return;}
-  const fileError=await V.verifyFile(file,{imageOnly:kind==='foto'});
-  if(fileError){message('Archivo privado: '+fileError);return;}
-  const visible=$('assets-visible').checked;
+  const visible=$('assets-visible').checked,week=Number($('assets-week').value)||1,epoch=staffAccessEpoch;
+  const button=$('upload-asset');assetUploadInFlight=true;button.disabled=true;
+  const duplicateError='Ya existe un archivo con ese nombre en este proyecto. Renómbralo antes de subirlo; no se reemplazará el archivo existente.';
   try{
+   const fileError=await V.verifyFile(file,{imageOnly:kind==='foto'});
+   if(fileError)throw new Error('Archivo privado: '+fileError);
+   if(epoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
    if(demo){
+    if(V.assetDuplicate(file.name,data.assets.filter(a=>a.proyecto_id===id)))throw new Error(duplicateError);
     if(file.size>800000)throw new Error('Para la demo local el archivo debe pesar menos de 800 KB; Supabase admite 10 MB.');
     const url=await fileToDataUrl(file);
-    data.assets.push({id:crypto.randomUUID(),proyecto_id:id,kind,nombre:file.name,descripcion:file.name,semana:Number($('assets-week').value)||1,visible_cliente:visible,url});persist();
+    if(epoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
+    data.assets.push({id:crypto.randomUUID(),proyecto_id:id,kind,nombre:file.name,descripcion:file.name,semana:week,visible_cliente:visible,url});persist();
    }else{
+    const [photos,docs]=await Promise.all([sb.from('foto_proyecto').select('descripcion').eq('proyecto_id',id),sb.from('documento_proyecto').select('nombre').eq('proyecto_id',id)]);
+    if(photos.error||docs.error)throw photos.error||docs.error;
+    if(V.assetDuplicate(file.name,[...(photos.data||[]),...(docs.data||[])]))throw new Error(duplicateError);
+    if(epoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
     const ext=file.type==='image/png'?'png':file.type==='image/jpeg'?'jpg':'pdf';
     const path=`carpetas/${id}/${crypto.randomUUID()}.${ext}`;
     const {error:uploadError}=await sb.storage.from('proyectos').upload(path,file,{upsert:false,contentType:file.type});
     if(uploadError)throw uploadError;
     const tbl=kind==='foto'?'foto_proyecto':'documento_proyecto';
-    const row=kind==='foto'?{proyecto_id:id,ruta_storage:path,descripcion:file.name,semana:Number($('assets-week').value)||1,es_avance:true}:{proyecto_id:id,ruta_storage:path,nombre:file.name,tipo:'documento',visible_cliente:visible};
+    const row=kind==='foto'?{proyecto_id:id,ruta_storage:path,descripcion:file.name,semana:week,es_avance:true}:{proyecto_id:id,ruta_storage:path,nombre:file.name,tipo:'documento',visible_cliente:visible};
     const {error:saveError}=await sb.from(tbl).insert(row);
-    if(saveError){await sb.storage.from('proyectos').remove([path]);throw saveError;}
+    if(saveError){
+     // Solo limpiar el objeto recién subido, nunca el archivo previo.
+     let cleanupFailed=false;try{const {error}=await sb.storage.from('proyectos').remove([path]);cleanupFailed=!!error;}catch{cleanupFailed=true;}
+     throw new Error((saveError.code==='23505'?duplicateError:formatError(saveError))+(cleanupFailed?' El archivo temporal requiere revisión administrativa.':''));
+    }
    }
-   $('assets-file').value='';await renderAssets();message(demo?'Archivo registrado solo en la demostración local.':'Archivo guardado en Storage privado, con permisos por proyecto.','success');
-  }catch(e){message(formatError(e));}
+   if(epoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
+   if($('assets-project').value===id)$('assets-file').value='';
+   await renderAssets();message(demo?'Archivo registrado solo en la demostración local.':'Archivo guardado en Storage privado, con permisos por proyecto.','success');
+  }catch(e){if(epoch===staffAccessEpoch&&logged&&staffRole==='administrador')message(formatError(e));}
+  finally{assetUploadInFlight=false;button.disabled=false;}
  }
  async function generateCode(){
   if(staffRole!=='administrador')return;
@@ -1517,6 +1552,7 @@
   );
  }
  function attachEvents(){
+  window.addEventListener('pagehide',()=>resetFolder(false));
   window.addEventListener('focus',()=>{recheckStaffOnResume().catch(error=>console.warn('Autorización',error));});
   document.addEventListener('visibilitychange',()=>{
    if(!document.hidden)recheckStaffOnResume().catch(error=>console.warn('Autorización',error));

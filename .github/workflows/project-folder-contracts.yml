@@ -1,0 +1,37 @@
+name: SEFEL Project Folder Contracts
+on:
+  pull_request:
+    paths:
+      - 'docs/sql/proyectos_archivos_unicos.sql'
+      - 'tests/sql/project-*.sql'
+      - '.github/workflows/project-folder-contracts.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sefel_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sefel_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 8
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: sefel_test
+    steps:
+      - uses: actions/checkout@v4
+      - run: psql -v ON_ERROR_STOP=1 -f tests/sql/project-fixture.sql
+      - run: psql -v ON_ERROR_STOP=1 -f docs/sql/proyectos_archivos_unicos.sql
+      - run: psql -v ON_ERROR_STOP=1 -f tests/sql/project-contracts.sql
