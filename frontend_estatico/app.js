@@ -1082,6 +1082,7 @@
   try{
    if(demo){
     const item=data.requests.find(x=>x.id===id);
+    if(expiryChanged)item.vigencia_hasta=expiry;
     if(item.estado!==status){
      const previous=item.estado;
      item.historial.unshift({estado_anterior:previous,estado_nuevo:status,cambiado_en:dateNow()});
@@ -1101,7 +1102,6 @@
      item.estado=status;
     }
     // La recepción y el plazo interno son automáticos; solo la vigencia de cotización es editable.
-    if(expiryChanged)item.vigencia_hasta=expiry;
     persist();
    }else{
     if(expiryChanged){
