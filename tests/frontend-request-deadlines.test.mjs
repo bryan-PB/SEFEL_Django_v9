@@ -50,6 +50,7 @@ test('El cron de PostgreSQL vence análisis y cotizaciones sin depender del nave
  assert.match(migration,/estado = 'cotizada'\s+AND vigencia_hasta IS NOT NULL\s+AND v_hoy_chile > vigencia_hasta/);
  assert.match(migration,/cron\.schedule\(\s+'sefel-request-expiry-every-15-min',\s+'\*\/15 \* \* \* \*'/);
  assert.match(migration,/SELECT public\.sefel_actualizar_vencimientos\(\)/);
+ assert.match(frontend,/setInterval\(\(\)=>\{\s*if\(demo\|\|document\.visibilityState!=='visible'\|\|!logged\|\|staffRole!=='cliente'\|\|currentView!=='admin'\|\|currentTab!=='solicitudes'\)return;\s*refreshDashboard\(\)\.catch\(e=>console\.warn\('Actualización automática de solicitudes',e\)\);\s*\},5\*60\*1000\)/);
 });
 
 test('Vencida distingue si caducó el análisis interno o la cotización',()=>{
