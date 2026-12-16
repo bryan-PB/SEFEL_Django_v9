@@ -13,7 +13,7 @@ on:
       - 'supabase/functions/quote-email-challenge/**'
       - 'supabase/functions/client-request-access/**'
       - 'supabase/functions/tests/client-request-access.test.ts'
-      - 'supabase/migrations/20261216223000_sefel_client_quote_acceptance.sql'
+      - 'supabase/migrations/20261216213000_sefel_client_quote_acceptance.sql'
       - 'supabase/functions/mail-worker/template.ts'
       - 'supabase/functions/tests/email-challenge-http.test.ts'
       - 'supabase/functions/_shared/**'
