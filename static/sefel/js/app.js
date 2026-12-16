@@ -16,7 +16,7 @@
  const baseServices=Object.entries(serviceNames).map(([id,nombre])=>({id,nombre,descripcion:serviceDescriptions[id],activo:true,custom:false}));
  const priorityLabels={normal:'Normal',urgente:'Urgente',flexible:'Puede esperar'};
  let regionCatalog=[];
- const stateLabels={nueva:'Recibida',en_evaluacion:'En evaluación',cotizada:'Cotizada',cerrada:'Cerrada'};
+ const stateLabels={nueva:'Recibida',en_evaluacion:'En evaluación',cotizada:'Cotizada',cerrada:'Cerrada',vencida:'Vencida'};
  const dbVersion='sefel-v4-demo-1';
  const baseData={
   requests:[],clients:[],companies:[],emails:[],assets:[],services:structuredClone(baseServices),
@@ -212,12 +212,30 @@
   const get=key=>parts.find(p=>p.type===key)?.value;
   return [get('year'),get('month'),get('day')].join('-');
  }
+ function fechaHoyChile(){return fechaIngresoChile(dateNow());}
+ function sumarDiasFecha(fecha,dias){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha||'')))return null;
+  const [year,month,day]=fecha.split('-').map(Number);
+  const date=new Date(Date.UTC(year,month-1,day));
+  date.setUTCDate(date.getUTCDate()+dias);
+  return date.toISOString().slice(0,10);
+ }
+ function diasHastaFechaChile(fecha){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha||'')))return null;
+  const [year,month,day]=fecha.split('-').map(Number);
+  const [todayYear,todayMonth,todayDay]=fechaHoyChile().split('-').map(Number);
+  return Math.round((Date.UTC(year,month-1,day)-Date.UTC(todayYear,todayMonth-1,todayDay))/86400000);
+ }
+ function fdateOnly(fecha){
+  if(!fecha)return '—';
+  return new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeZone:'America/Santiago'}).format(new Date(fecha+'T12:00:00Z'));
+ }
  const showEmpty=(text)=>`<div class="empty">${escapeHtml(text)}</div>`;
  function formatError(error){return error instanceof Error?error.message:String(error||'Ocurrió un error.');}
  function safeUrl(url){return typeof url==='string'&&(url.startsWith('https://')||(demo&&url.startsWith('data:image/')))?url:'#';}
  function readableBadge(key){
-  const labels={nueva:'● Recibida',en_evaluacion:'◷ En evaluación',cotizada:'✓ Cotizada',cerrada:'✓ Cerrada',pendiente:'◷ Pendiente',procesando:'◷ Procesando',enviada:'✓ Enviada',fallida:'✕ Fallida',simulada:'Demo · no enviado'};
-  return `<span class="badge ${['fallida'].includes(key)?'red':['pendiente','nueva','procesando','simulada'].includes(key)?'amber':['cotizada','cerrada','enviada'].includes(key)?'green':''}">${escapeHtml(labels[key]||key)}</span>`;
+  const labels={nueva:'● Recibida',en_evaluacion:'◷ En evaluación',cotizada:'✓ Cotizada',cerrada:'✓ Cerrada',vencida:'⚠ Vencida',pendiente:'◷ Pendiente',procesando:'◷ Procesando',enviada:'✓ Enviada',fallida:'✕ Fallida',simulada:'Demo · no enviado'};
+  return `<span class="badge ${['fallida','vencida'].includes(key)?'red':['pendiente','nueva','procesando','simulada'].includes(key)?'amber':['cotizada','cerrada','enviada'].includes(key)?'green':''}">${escapeHtml(labels[key]||key)}</span>`;
  }
  function showView(name){
   if(!$("view-"+name))return;
@@ -332,9 +350,11 @@
    let company=null;
    if(v.corporativo){company={id:crypto.randomUUID(),rut_empresa:v.rut_empresa,razon_social:v.razon_social};data.companies.push(company);}
    const client={id:crypto.randomUUID(),nombre:v.nombre,correo:v.correo,telefono:v.telefono,empresa:company};data.clients.push(client);
+   const createdAt=dateNow();
    const req={id,folio:number,cliente_id:client.id,cliente:client,servicio_id:v.servicio,region:regionCatalog[Number(v.region)]?.region||'',prioridad:v.prioridad,comuna:v.comuna,descripcion:v.descripcion,urgente:v.urgente,
     estado:'nueva',orden_compra:v.corporativo?v.orden_compra:null,centro_costo:v.corporativo?v.centro_costo:null,
-    emitida_en:fechaIngresoChile(dateNow()),vigencia_hasta:null,creado_en:dateNow(),archivos:files.map(f=>({nombre_original:f.name,tamano_bytes:f.size,ruta_storage:null})),historial:[]};
+    emitida_en:fechaIngresoChile(createdAt),analisis_vence_en:new Date(Date.parse(createdAt)+30*86400000).toISOString(),cotizada_en:null,vencida_por:null,
+    vigencia_hasta:null,creado_en:createdAt,archivos:files.map(f=>({nombre_original:f.name,tamano_bytes:f.size,ruta_storage:null})),historial:[]};
    data.requests.unshift(req);
    if(v.acepta_correo)data.emails.unshift({id:crypto.randomUUID(),solicitud_id:id,tipo:'confirmacion',destinatario:v.correo,estado:'simulada',intentos:0,creada_en:dateNow()});
    if(v.urgente)data.emails.unshift({id:crypto.randomUUID(),solicitud_id:id,tipo:'urgente',destinatario:'administración (sin correo real)',estado:'simulada',intentos:0,creada_en:dateNow()});
@@ -911,7 +931,7 @@
  async function refreshDashboard(){
   if(!logged||staffRole==='cliente')return;
   const currentEpoch=staffAccessEpoch;
-  if(demo){requests=[...data.requests];projects=[...data.projects];clients=[...data.clients];emails=[...data.emails];}
+  if(demo){applyDemoDeadlines();requests=[...data.requests];projects=[...data.projects];clients=[...data.clients];emails=[...data.emails];}
   else{
    const canReadAdminData=staffRole==='administrador';
    const [r,p,c,n]=await Promise.all([
@@ -928,19 +948,70 @@
   if(!demo)await fetchLiveServices();renderServiceManager();
   if(selectedRequest){const req=requests.find(r=>r.id===selectedRequest);if(req)await viewRequest(req.id);else $('request-detail').hidden=true;}
  }
- function renderStats(){
-  const metrics=[['Solicitudes',requests.length],['Recibidas',requests.filter(r=>r.estado==='nueva').length],['En evaluación',requests.filter(r=>r.estado==='en_evaluacion').length],['Urgentes',requests.filter(r=>r.urgente&&r.estado!=='cerrada').length]];
-  $('stats').innerHTML=metrics.map(([label,n])=>`<div class="stat"><strong>${n}</strong><span>${label}</span></div>`).join('');
+ function requestDeadlineInfo(req){
+  if(req.estado==='cerrada')return null;
+  if(req.estado==='vencida'){
+   const kind=req.vencida_por==='cotizacion'?'cotizacion':'analisis';
+   const dueAt=kind==='cotizacion'&&req.vigencia_hasta?Date.parse(req.vigencia_hasta+'T23:59:59Z'):Date.parse(req.analisis_vence_en||req.creado_en);
+   return {kind,days:-1,dueAt:Number.isFinite(dueAt)?dueAt:0};
+  }
+  if(['nueva','en_evaluacion'].includes(req.estado)&&req.analisis_vence_en){
+   const dueAt=Date.parse(req.analisis_vence_en);
+   return {kind:'analisis',days:Math.ceil((dueAt-Date.now())/86400000),dueAt};
+  }
+  if(req.estado==='cotizada'&&req.vigencia_hasta){
+   const days=diasHastaFechaChile(req.vigencia_hasta);
+   return {kind:'cotizacion',days,dueAt:Date.parse(req.vigencia_hasta+'T23:59:59Z')};
+  }
+  return null;
  }
  function deadlineState(req){
-  if(req.estado==='cerrada'||!req.vigencia_hasta)return '';
-  const days=Math.ceil((new Date(req.vigencia_hasta+'T23:59:59').getTime()-Date.now())/86400000);
-  if(days<0)return '<span class="badge red">⚠ Cotización vencida</span>';
-  if(days<=3)return `<span class="badge amber">◷ Vence en ${days} día(s)</span>`;
+  const info=requestDeadlineInfo(req);
+  if(!info)return '';
+  const label=info.kind==='cotizacion'?'Cotización':'Análisis';
+  if(req.estado==='vencida')return `<span class="badge red">⚠ Venció ${label.toLowerCase()}</span>`;
+  if(info.days===null)return '';
+  if(info.days<0)return `<span class="badge red">⚠ Plazo de ${label.toLowerCase()} vencido</span>`;
+  if(info.days<=3)return `<span class="badge red">⚠ ${label} vence ${info.days===0?'hoy':`en ${info.days} día(s)`}</span>`;
+  if(info.days<=7)return `<span class="badge amber">◷ ${label} vence en ${info.days} día(s)</span>`;
   return '';
  }
+ function requestQueueRank(req){
+  const pending=['nueva','en_evaluacion'].includes(req.estado);
+  if(req.estado!=='cerrada'&&(req.prioridad==='urgente'||req.urgente))return 0;
+  if(req.estado==='vencida')return 1;
+  if(pending&&req.prioridad==='flexible')return 3;
+  if(pending)return 2;
+  if(req.estado==='cotizada')return 4;
+  return 5;
+ }
+ function requestDeadlineTimestamp(req){
+  const info=requestDeadlineInfo(req);
+  return info&&Number.isFinite(info.dueAt)?info.dueAt:Number.MAX_SAFE_INTEGER;
+ }
+ function applyDemoDeadlines(){
+  const now=Date.now(),today=fechaHoyChile();
+  for(const req of data.requests){
+   if(!req.analisis_vence_en&&req.creado_en)req.analisis_vence_en=new Date(Date.parse(req.creado_en)+30*86400000).toISOString();
+   let reason=null;
+   if(['nueva','en_evaluacion'].includes(req.estado)&&req.analisis_vence_en&&now>=Date.parse(req.analisis_vence_en))reason='analisis';
+   else if(req.estado==='cotizada'&&req.vigencia_hasta&&diasHastaFechaChile(req.vigencia_hasta)<0)reason='cotizacion';
+   if(reason){
+    const previous=req.estado;
+    req.estado='vencida';req.vencida_por=reason;
+    req.historial=req.historial||[];
+    req.historial.unshift({estado_anterior:previous,estado_nuevo:'vencida',cambiado_en:dateNow()});
+   }
+  }
+  persist();
+ }
+ function renderStats(){
+  const metrics=[['Solicitudes',requests.length],['Recibidas',requests.filter(r=>r.estado==='nueva').length],['En evaluación',requests.filter(r=>r.estado==='en_evaluacion').length],['Vencidas',requests.filter(r=>r.estado==='vencida').length],['Urgentes',requests.filter(r=>r.urgente&&r.estado!=='cerrada').length]];
+  $('stats').innerHTML=metrics.map(([label,n])=>`<div class="stat"><strong>${n}</strong><span>${label}</span></div>`).join('');
+ }
  function renderRequests(){
-  const entries=requests.filter(r=>(currentFilter==='todas'||r.estado===currentFilter)&&(`${folio(r.folio)} ${r.cliente?.nombre||''} ${r.cliente?.correo||''}`).toLowerCase().includes(currentSearch));
+  const entries=requests.filter(r=>(currentFilter==='todas'||r.estado===currentFilter)&&(`${folio(r.folio)} ${r.cliente?.nombre||''} ${r.cliente?.correo||''}`).toLowerCase().includes(currentSearch))
+   .sort((a,b)=>requestQueueRank(a)-requestQueueRank(b)||requestDeadlineTimestamp(a)-requestDeadlineTimestamp(b)||Date.parse(a.creado_en)-Date.parse(b.creado_en));
   $('requests-body').innerHTML=entries.map(r=>`<tr><td><strong>${folio(r.folio)}</strong></td><td>${fdate(r.creado_en)}</td><td>${escapeHtml(r.cliente?.nombre||'—')}</td><td>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||r.servicio_id)}<br><span class="muted">${escapeHtml(r.comuna||'')}</span></td><td>${r.urgente?'<span class="badge red">⚠ Urgente</span> ':r.prioridad==='flexible'?'<span class="badge green">Puede esperar</span> ':''}${deadlineState(r)}</td><td>${readableBadge(r.estado)}</td><td><button class="btn btn-secondary small" type="button" data-request="${escapeHtml(r.id)}">Detalle</button></td></tr>`).join('')||'<tr><td colspan="7">No se encontraron solicitudes.</td></tr>';
   all('[data-request]').forEach(b=>b.addEventListener('click',()=>viewRequest(b.dataset.request).catch(e=>message(formatError(e)))));
  }
@@ -948,7 +1019,7 @@
   if(!logged||staffRole==='cliente')return;
   const currentEpoch=staffAccessEpoch;
   const r=requests.find(x=>x.id===id);if(!r)return;selectedRequest=id;
-  const canWrite=['administrador','operador'].includes(staffRole),canDates=staffRole==='administrador';const canDeleteRequest=canDates;let attachments=[],history=[];
+  const canWrite=['administrador','operador'].includes(staffRole),canDates=staffRole==='administrador',canEditExpiry=canWrite&&r.estado==='cotizada';const canDeleteRequest=canDates;let attachments=[],history=[];
   if(demo){attachments=r.archivos||[];history=r.historial||[];}
   else{
    const [a,h]=await Promise.all([
@@ -962,9 +1033,10 @@
   if(currentEpoch!==staffAccessEpoch||!logged||staffRole==='cliente')return;
   const html=`<div class="admin-toolbar"><div><h3>Detalle ${folio(r.folio)}</h3><p class="muted">Registrada el ${fdate(r.creado_en)}.</p></div><button class="btn btn-secondary small" type="button" id="detail-close">Cerrar detalle</button></div>
    ${r.contacto_origen==='historico'?'<p class="field-help">Contacto histórico: copia de los datos disponibles al migrar; puede no coincidir con el formulario original.</p>':''}<div class="request-details-grid"><p><strong>Cliente</strong>${escapeHtml(r.cliente?.nombre||'—')}</p><p><strong>Correo</strong>${escapeHtml(r.cliente?.correo||'—')}</p><p><strong>Teléfono</strong>${renderContactPhone(r.cliente?.telefono)}</p><p><strong>Empresa</strong>${escapeHtml(r.cliente?.empresa?.razon_social||'Particular')}</p><p><strong>RUT de empresa</strong>${renderContactRut(r.cliente?.empresa?.rut_empresa)}</p><p><strong>Servicio</strong>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||'—')}</p><p><strong>Comuna</strong>${escapeHtml(r.comuna)}</p><p><strong>Prioridad</strong>${escapeHtml(priorityLabels[r.prioridad]||(r.urgente?'Urgente':'Normal'))}</p><p><strong>Estado actual</strong>${stateLabels[r.estado]}</p><p><strong>Orden de compra</strong>${escapeHtml(r.orden_compra||'—')}</p><p><strong>Centro de costo</strong>${escapeHtml(r.centro_costo||'—')}</p></div>
+   <div class="detail-section"><h4>Plazos automáticos</h4><p>${r.cotizada_en?`Cotización enviada el ${fdate(r.cotizada_en)}. Vigencia hasta ${fdateOnly(r.vigencia_hasta)}.`:`Plazo de análisis: vence el ${fdate(r.analisis_vence_en)}.`}</p>${r.estado==='vencida'?`<p><strong>Motivo:</strong> ${r.vencida_por==='cotizacion'?'La cotización superó su vigencia.':'No se completó el análisis dentro de 30 días.'}</p>`:''}<p class="field-help">SEFEL revisa ambos plazos automáticamente cada 15 minutos.</p></div>
    <div class="detail-section"><h4>Descripción</h4><p>${escapeHtml(r.descripcion)}</p></div>
    <div class="detail-section"><h4>Adjuntos (${attachments.length})</h4>${attachments.map((a,index)=>`<div class="folder-document"><span>📎 ${escapeHtml(a.nombre_original||'Documento')}</span>${demo?'<span class="muted">Archivo de demostración</span>':`<button type="button" class="btn btn-secondary small" data-download-attachment="${index}">Descargar</button>`}</div>`).join('')||'<p class="muted">Sin adjuntos.</p>'}</div>
-   <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha de emisión (automática)</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||fechaIngresoChile(r.creado_en))}" disabled aria-describedby="detail-issued-help"><span id="detail-issued-help" class="field-help">Se fija el día de recepción y no puede modificarse.</span></div><div class="field"><label for="detail-expiry">Fecha de vencimiento (editable)</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" min="${escapeHtml(r.emitida_en||fechaIngresoChile(r.creado_en))}" ${canWrite?'':'disabled'}></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteRequest?'<button id="detail-delete-request" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar solicitud</button>':''}</div>
+   <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''} ${k==='vencida'&&r.estado!=='vencida'?'disabled':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha de recepción (automática)</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||fechaIngresoChile(r.creado_en))}" disabled aria-describedby="detail-issued-help"><span id="detail-issued-help" class="field-help">Se fija al recibir la solicitud y no puede modificarse.</span></div><div class="field"><label for="detail-expiry">Vigencia de cotización</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" min="${escapeHtml(fechaHoyChile())}" ${canEditExpiry?'':'disabled'}><span class="field-help">Se establece automáticamente por 30 días al marcar la solicitud como Cotizada. Después puedes ajustarla, pero no fijar fechas anteriores a hoy.</span></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteRequest?'<button id="detail-delete-request" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar solicitud</button>':''}</div>
    <div class="detail-section"><h4>Historial de estados</h4>${history.map(h=>`<p>${fdate(h.cambiado_en)} · ${escapeHtml(stateLabels[h.estado_anterior]||h.estado_anterior)} → <strong>${escapeHtml(stateLabels[h.estado_nuevo]||h.estado_nuevo)}</strong></p>`).join('')||'<p class="muted">Todavía no hay cambios.</p>'}</div>`;
   $('request-detail').innerHTML=html;$('request-detail').hidden=false;
   if(!demo){
@@ -1003,16 +1075,39 @@
   const issued=r.emitida_en||fechaIngresoChile(r.creado_en);
   const expiry=$('detail-expiry').value||null;
   const expiryChanged=expiry!==(r.vigencia_hasta||null);
-  if(expiry&&expiry<issued){message('El vencimiento no puede ser anterior a la fecha de emisión.');return;}
+  if(expiryChanged&&status!=='cotizada'){message('La vigencia solo se puede ajustar cuando la solicitud está Cotizada. Guarda primero el estado Cotizada.');return;}
+  if(expiryChanged&&status==='cotizada'&&!expiry){message('Una cotización enviada debe conservar una fecha de vencimiento.');return;}
+  if(expiryChanged&&expiry&&expiry<fechaHoyChile()){message('No puedes establecer una fecha de vencimiento anterior a hoy.');return;}
+  if(expiryChanged&&expiry&&expiry<issued){message('El vencimiento no puede ser anterior a la fecha de recepción.');return;}
   if(!expiryChanged&&status===r.estado){message('No hay cambios para guardar.','success');return;}
   const btn=$('detail-save');btn.disabled=true;
   try{
    if(demo){
     const item=data.requests.find(x=>x.id===id);
-    if(item.estado!==status)item.historial.unshift({estado_anterior:item.estado,estado_nuevo:status,cambiado_en:dateNow()});
-    item.estado=status;
-    // Nunca modificar la fecha de emisión; vencimiento sí es editable.
     if(expiryChanged)item.vigencia_hasta=expiry;
+    if(item.estado!==status){
+     const previous=item.estado;
+     const analysisAlreadyExpired=status==='cotizada'&&['nueva','en_evaluacion'].includes(previous)&&item.analisis_vence_en&&Date.now()>=Date.parse(item.analisis_vence_en);
+     const actualStatus=analysisAlreadyExpired?'vencida':status;
+     item.historial.unshift({estado_anterior:previous,estado_nuevo:actualStatus,cambiado_en:dateNow()});
+     if(analysisAlreadyExpired){
+      item.vencida_por='analisis';
+     }else if(status==='cotizada'){
+      item.cotizada_en=dateNow();
+      item.vigencia_hasta=sumarDiasFecha(fechaHoyChile(),30);
+      item.vencida_por=null;
+     }else if(status==='vencida'){
+      item.vencida_por=previous==='cotizada'?'cotizacion':'analisis';
+     }else{
+      item.vencida_por=null;
+      if(['vencida','cotizada','cerrada'].includes(previous)&&['nueva','en_evaluacion'].includes(status)){
+       item.analisis_vence_en=new Date(Date.now()+30*86400000).toISOString();
+       item.cotizada_en=null;item.vigencia_hasta=null;
+      }
+     }
+     item.estado=actualStatus;
+    }
+    // La recepción y el plazo interno son automáticos; solo la vigencia de cotización es editable.
     persist();
    }else{
     if(expiryChanged){
@@ -1025,7 +1120,12 @@
     }
    }
    await refreshDashboard();
-   message(demo?'Cambio guardado en la demostración local.':'Cambios guardados en Supabase. La fecha de emisión permanece fija.','success');
+   const updated=requests.find(item=>item.id===id);
+   if(status==='cotizada'&&updated?.estado==='vencida'&&updated.vencida_por==='analisis'){
+    message('El plazo interno de 30 días ya había vencido. SEFEL dejó la solicitud en estado Vencida. Revisa si corresponde reabrirla antes de emitir una cotización.','error');
+    return;
+   }
+   message(demo?'Cambio guardado en la demostración local.':'Cambios guardados en Supabase. La fecha de recepción permanece fija.','success');
   }finally{btn.disabled=false;}
  }
  // Primera confirmación: advertencia; segunda: escritura del identificador exacto.
@@ -1856,6 +1956,12 @@
   if(viewFromDjango&&$('view-'+viewFromDjango))showView(viewFromDjango);
   if(location.hash.startsWith('#')){const desired=location.hash.slice(1);if($('view-'+desired))showView(desired);}
   if(passwordFlow)showView('admin');
+  // Refresca el tablero mientras el personal lo tiene visible; el cron de PostgreSQL
+  // sigue siendo quien cambia los estados aunque nadie tenga abierta la página.
+  setInterval(()=>{
+   if(demo||document.visibilityState!=='visible'||!logged||staffRole==='cliente'||currentView!=='admin'||currentTab!=='solicitudes'||!$('request-detail').hidden)return;
+   refreshDashboard().catch(e=>console.warn('Actualización automática de solicitudes',e));
+  },5*60*1000);
  }
  init();
 })();

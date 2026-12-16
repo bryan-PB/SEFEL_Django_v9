@@ -16,6 +16,7 @@ function isolateFunction(begin,end,context){
 }
 function node(value=''){
  return {value,textContent:'',innerHTML:'',disabled:false,hidden:false,
+  querySelectorAll(){return [];},
   focus(){this.focused=true;}};
 }
 function resendContext(){
@@ -87,6 +88,11 @@ function directoryContext(responses){
   sb:{rpc:async(name,params)=>{calls.push({name,params});return responses[name]??{data:null,error:{code:'PGRST202',message:'missing'}};}},
   escapeHtml:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;'),
   fdate:value=>value||'',
+  identityRutEditor:()=>'<span>RUT</span>',
+  accountButtons:()=>'<button>Acciones</button>',
+  accountState:()=> 'Activa',
+  bindAccountButtons:()=>{},
+  bindIdentityRutForms:()=>{},
  };
  return {context,nodes,calls,run:isolateFunction(
   ' async function fetchRegisteredClients(){',' async function fetchStaff(){',context)};
@@ -97,20 +103,20 @@ test('sin RPC v2, la intranet avisa que faltan las cuentas pendientes; no dice q
   list_registered_clients:{data:[],error:null}
  });
  await run();
- assert.deepEqual(calls.map(x=>x.name),['list_registered_clients_v3','list_registered_clients_v2','list_registered_clients']);
+ assert.deepEqual(calls.map(x=>x.name),['list_registered_clients_v4','list_registered_clients_v3','list_registered_clients_v2','list_registered_clients']);
  assert.match(nodes.get('registered-clients-feedback').textContent,/Directorio parcial/);
  assert.match(nodes.get('registered-clients-body').innerHTML,/no muestra las cuentas pendientes/);
  assert.doesNotMatch(nodes.get('registered-clients-body').innerHTML,/No hay cuentas de clientes registradas/);
 });
-test('con RPC v2, la intranet muestra cuentas pendientes sin incluir fichas de cotización',async()=>{
+test('con RPC v4, la intranet muestra cuentas pendientes sin incluir fichas de cotización',async()=>{
  const {nodes,calls,run}=directoryContext({
-  list_registered_clients_v2:{data:[{
+  list_registered_clients_v4:{data:[{
    nombre:'Camila Herrera',correo:'camila@example.test',
    registrado_en:'2026-12-07',confirmado:false
   }],error:null}
  });
  await run();
- assert.deepEqual(calls.map(x=>x.name),['list_registered_clients_v3','list_registered_clients_v2']);
+ assert.deepEqual(calls.map(x=>x.name),['list_registered_clients_v4']);
  assert.match(nodes.get('registered-clients-body').innerHTML,/Camila Herrera/);
  assert.match(nodes.get('registered-clients-body').innerHTML,/Pendiente de confirmación/);
  assert.doesNotMatch(nodes.get('registered-clients-feedback').textContent,/Directorio parcial/);
@@ -122,7 +128,7 @@ test('el formulario de cuenta y el de cotización siguen separados; sitios Djang
   assert.match(html,/id="client-register-form"/);
   assert.match(html,/id="request-form"/);
  }
- assert.match(frontend,/data:\{nombre_cliente:name,registro_cliente:true\}/);
+ assert.match(frontend,/data:\{nombre_cliente:name,registro_cliente:true,rut_persona:rut,sefel_tipo_cuenta:'cliente'\}/);
  assert.match(frontend,/if\(user\.email_confirmed_at&&user\.user_metadata\?\.registro_cliente===true/);
  assert.match(frontend,/client-register-form'\)\.addEventListener\('submit',registerClient\)/);
 });

@@ -9,13 +9,13 @@ function fixture(role='administrador'){
  const $=id=>{if(!nodes.has(id))nodes.set(id,{innerHTML:'',textContent:'',disabled:false});return nodes.get(id);};
  const context={$,logged:true,staffRole:role,staffAccessEpoch:1,staffLoadId:0,staffPage:0,staffSearch:'',staffRecords:[],demo:false,
  sb:{rpc:async(name,args)=>{calls.push({name,args});return {data:rows.filter(r=>!args.p_search||r.nombre.toLowerCase().includes(args.p_search.toLowerCase())).slice(args.p_offset,args.p_offset+args.p_limit),error:null};}},
- escapeHtml:String,accountState:()=> 'Activa',accountButtons:()=>'<button>Editar</button>',bindAccountButtons:()=>{}};
+ escapeHtml:String,accountState:()=> 'Activa',identityRutEditor:()=>'<span>RUT</span>',accountButtons:()=>'<button>Editar</button>',bindAccountButtons:()=>{},bindIdentityRutForms:()=>{}};
  const a=app.indexOf(' async function fetchStaff(){'),b=app.indexOf(' function validateStaffField',a);
  const load=runInNewContext(app.slice(a,b)+';fetchStaff',context);
  return {load,context,calls,$};
 }
 test('Personal: diez por página, búsqueda en servidor, siguiente y anterior',async()=>{
- const f=fixture();await f.load();assert.equal(f.calls[0].name,'list_staff_management_v3');assert.equal(f.calls[0].args.p_limit,11);assert.equal(f.context.staffRecords.length,10);assert.equal(f.$('staff-next').disabled,false);
+ const f=fixture();await f.load();assert.equal(f.calls[0].name,'list_staff_management_v4');assert.equal(f.calls[0].args.p_limit,11);assert.equal(f.context.staffRecords.length,10);assert.equal(f.$('staff-next').disabled,false);
  f.context.staffPage=2;await f.load();assert.equal(f.calls[1].args.p_offset,20);assert.equal(f.context.staffRecords.length,7);assert.equal(f.$('staff-next').disabled,true);assert.match(f.$('staff-page-label').textContent,/21–27/);
  f.context.staffSearch='operador 12';f.context.staffPage=0;await f.load();assert.equal(f.calls[2].args.p_search,'operador 12');assert.equal(f.context.staffRecords.length,1);
 });
