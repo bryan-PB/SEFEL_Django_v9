@@ -88,7 +88,7 @@ export function createClientRequestAccessHandler(deps:{
 
     const challengeId=crypto.randomUUID();
     if(request){
-     const email=normalizedEmail(request.contacto_correo||request.cliente?.correo);
+     const email=normalizedEmail(request.contacto_correo)||normalizedEmail(request.cliente?.correo);
      if(email&&validQuoteEmail(email)){
       const code=makeEmailCode();
       const [emailHash,ipHash,codeHash]=await Promise.all([
