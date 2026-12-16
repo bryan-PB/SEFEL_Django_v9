@@ -61,6 +61,20 @@ ALTER TABLE public.solicitud
   ADD CONSTRAINT solicitud_vencida_por_check
   CHECK (vencida_por IS NULL OR vencida_por IN ('analisis', 'cotizacion'));
 
+ALTER TABLE public.solicitud
+  DROP CONSTRAINT IF EXISTS solicitud_cotizada_vigencia_check;
+
+ALTER TABLE public.solicitud
+  ADD CONSTRAINT solicitud_cotizada_vigencia_check
+  CHECK (estado <> 'cotizada' OR (vigencia_hasta IS NOT NULL AND cotizada_en IS NOT NULL));
+
+ALTER TABLE public.solicitud
+  DROP CONSTRAINT IF EXISTS solicitud_vencida_motivo_check;
+
+ALTER TABLE public.solicitud
+  ADD CONSTRAINT solicitud_vencida_motivo_check
+  CHECK (estado <> 'vencida' OR vencida_por IS NOT NULL);
+
 CREATE INDEX IF NOT EXISTS solicitud_analisis_pendiente_idx
   ON public.solicitud (analisis_vence_en)
   WHERE estado IN ('nueva', 'en_evaluacion');
