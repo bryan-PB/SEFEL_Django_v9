@@ -131,6 +131,17 @@ BEGIN
   END IF;
 
   IF NEW.estado IS DISTINCT FROM OLD.estado THEN
+    -- Si el equipo intenta cotizar después del plazo interno, primero se registra
+    -- el vencimiento de análisis; no se permite saltarse ese estado por una carrera
+    -- entre el usuario y el siguiente ciclo de pg_cron.
+    IF NEW.estado = 'cotizada'
+       AND OLD.estado IN ('nueva', 'en_evaluacion')
+       AND now() >= OLD.analisis_vence_en THEN
+      NEW.estado := 'vencida';
+      NEW.vencida_por := 'analisis';
+      RETURN NEW;
+    END IF;
+
     IF NEW.estado = 'cotizada' THEN
       -- Cambiar a Cotizada representa el envío de la oferta al cliente.
       NEW.cotizada_en := now();
