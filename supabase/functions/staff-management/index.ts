@@ -48,6 +48,8 @@ Deno.serve(async(req:Request)=>{
    const {data:existing}=await sup.from('administrador').select('id').eq('correo',correo).maybeSingle();
    if(existing)return json({error:'Este correo ya tiene una cuenta de personal.'},409,cors);
    const {data:rutAvailable,error:rutCheckError}=await scoped.rpc('sefel_rut_disponible',{p_rut:rut});
+   if(rutCheckError?.code==='55000')
+    return json({error:'Antes de invitar, completa el RUT de las cuentas activas que aparecen pendientes en el directorio.'},409,cors);
    if(rutCheckError)throw rutCheckError;
    if(rutAvailable!==true)return json({error:'Este RUT ya está asociado a una cuenta SEFEL. No se puede invitar con otro correo.'},409,cors);
    const allowed=(Deno.env.get('ALLOWED_ORIGINS')||'').split(',').map(s=>s.trim());
