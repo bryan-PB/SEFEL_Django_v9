@@ -117,7 +117,7 @@ export function createClientRequestAccessHandler(deps:{
     // La misma respuesta evita revelar si un folio existe o si ya pertenece a otra cuenta.
     return json({ok:true,challenge_id:challengeId,expires_in:OTP_VALIDITY_SECONDS,message:GENERIC_MESSAGE},200,cors);
    }catch(error){
-    console.error('client-request-access start',error instanceof Error?error.name:'Error');
+    console.error('client-request-access start',error);
     return json({error:'No se pudo iniciar la vinculación. Intenta nuevamente.'},503,cors);
    }
   }
