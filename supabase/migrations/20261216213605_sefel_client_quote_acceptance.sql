@@ -452,6 +452,9 @@ CREATE TRIGGER sefel_validar_aceptacion_solicitud
 BEFORE INSERT OR UPDATE ON public.solicitud
 FOR EACH ROW EXECUTE FUNCTION public.sefel_validar_aceptacion_solicitud();
 
+REVOKE ALL ON FUNCTION public.sefel_validar_aceptacion_solicitud()
+  FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.log_request_status()
 RETURNS trigger
 LANGUAGE plpgsql
