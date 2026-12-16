@@ -38,6 +38,12 @@ WHERE estado = 'cotizada'
   AND vigencia_hasta IS NULL
   AND cotizada_en IS NOT NULL;
 
+-- La vigencia solo tiene sentido cuando la cotización fue enviada. Se limpia
+-- cualquier fecha antigua precargada en solicitudes que aún estaban en análisis.
+UPDATE public.solicitud
+SET vigencia_hasta = NULL
+WHERE estado IN ('nueva', 'en_evaluacion');
+
 ALTER TABLE public.solicitud
   ALTER COLUMN analisis_vence_en SET NOT NULL;
 
@@ -145,9 +151,7 @@ BEGIN
     IF NEW.estado = 'cotizada' THEN
       -- Cambiar a Cotizada representa el envío de la oferta al cliente.
       NEW.cotizada_en := now();
-      IF NEW.vigencia_hasta IS NULL OR NEW.vigencia_hasta < v_hoy_chile THEN
-        NEW.vigencia_hasta := v_hoy_chile + 30;
-      END IF;
+      NEW.vigencia_hasta := v_hoy_chile + 30;
       NEW.vencida_por := NULL;
 
     ELSIF NEW.estado = 'vencida' THEN
@@ -259,6 +263,11 @@ BEGIN
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'La solicitud no existe.' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_status <> 'cotizada' THEN
+    RAISE EXCEPTION 'La vigencia solo se puede ajustar después de enviar la cotización.'
+      USING ERRCODE = '55000';
   END IF;
 
   IF new_expiry IS NOT NULL AND new_expiry < v_hoy_chile THEN
