@@ -704,9 +704,10 @@
   registeredClientsLoadId++;staffLoadId++;staffPage=0;staffSearch='';
   requests=[];projects=[];clients=[];emails=[];staffRecords=[];selectedRequest=null;clientRequests=[];clientRequestClaim=null;clientRequestLoadId++;
   registeredClientsPage=0;registeredClientsSearch='';
+  clearClientPrivateState();
   for(const id of [
    'requests-body','stats','project-list','email-body','staff-list',
-   'registered-clients-body','request-detail','registered-clients-feedback',
+   'registered-clients-body','request-detail','registered-clients-feedback','client-requests-list','client-requests-feedback','client-request-link-feedback','client-request-code-help',
    'staff-feedback','staff-directory-feedback','staff-page-label','assets-list','project-feedback','service-feedback',
    'service-admin-list','project-client','assets-project','registered-clients-page-label'
   ]){
@@ -862,6 +863,7 @@
  async function displayAuth(){
   const checkId=++authViewCheckId;
   const previousAuthorizedStaff=logged&&staffRole!=='cliente';
+  const previousClientEmail=logged&&staffRole==='cliente'?staffEmail:'';
   const previousStaffRole=staffRole,previousStaffEmail=staffEmail;
   if(demo){
    $('demo-login').hidden=false;$('demo-roles').hidden=false;
@@ -896,6 +898,7 @@
    }
    if(checkId!==authViewCheckId)return null;
    logged=nextLogged;staffRole=nextRole;staffName=nextName;staffEmail=nextEmail;
+   if(previousClientEmail&&(!logged||staffRole!=='cliente'||previousClientEmail!==staffEmail))clearClientPrivateState();
   }
   if(previousAuthorizedStaff&&(!logged||staffRole==='cliente'||
       previousStaffRole!==staffRole||previousStaffEmail!==staffEmail)){
@@ -1062,6 +1065,13 @@
   renderStats();renderRequests();renderProjects();renderEmails();renderClientChoices();renderAssetProjectChoices();
   if(!demo)await fetchLiveServices();renderServiceManager();
   if(selectedRequest){const req=requests.find(r=>r.id===selectedRequest);if(req)await viewRequest(req.id);else $('request-detail').hidden=true;}
+ }
+ function clearClientPrivateState(){
+  clientRequests=[];clientRequestClaim=null;clientRequestLoadId++;
+  const list=$('client-requests-list');if(list)list.innerHTML='';
+  for(const id of ['client-requests-feedback','client-request-link-feedback','client-request-code-help']){const el=$(id);if(el)el.textContent='';}
+  const panel=$('client-request-code-panel');if(panel)panel.hidden=true;
+  for(const id of ['client-request-link-form','client-request-code-form']){const form=$(id);if(form&&typeof form.reset==='function')form.reset();}
  }
  function requestDeadlineInfo(req){
   if(req.estado==='cerrada')return null;
