@@ -143,6 +143,7 @@
 <form id="client-register-form" novalidate>
 <div class="field"><label for="client-register-name">Nombre y apellido *</label><input id="client-register-name" type="text" autocomplete="name" minlength="5" maxlength="120" aria-describedby="client-register-name-error" required><span class="field-error" id="client-register-name-error" role="status"></span></div>
 <div class="field"><label for="client-register-email">Correo electrónico *</label><input id="client-register-email" type="email" autocomplete="email" maxlength="200" aria-describedby="client-register-email-error" required><span class="field-error" id="client-register-email-error" role="status"></span></div>
+<div class="field"><label for="client-register-rut">RUT personal *</label><input id="client-register-rut" type="text" inputmode="text" autocomplete="off" maxlength="12" placeholder="12.345.678-5" aria-describedby="client-register-rut-error" required><span class="field-error" id="client-register-rut-error" role="status"></span></div>
 <div class="field"><label for="client-register-password">Contraseña (mínimo 12 caracteres) *</label><input id="client-register-password" type="password" autocomplete="new-password" minlength="12" aria-describedby="client-register-password-error" required><span class="field-error" id="client-register-password-error" role="status" aria-live="polite"></span></div>
 <div class="field"><label for="client-register-confirm">Confirmar contraseña *</label><input id="client-register-confirm" type="password" autocomplete="new-password" minlength="12" aria-describedby="client-register-confirm-error" required><span class="field-error" id="client-register-confirm-error" role="status" aria-live="polite"></span></div>
 <label class="check-row"><input id="client-register-consent" type="checkbox" required><span>Acepto el tratamiento de mis datos para crear y gestionar mi cuenta en SEFEL.</span></label>
@@ -189,10 +190,11 @@
 <div class="card"><h3>Invitar operador</h3><p class="muted">La invitación se envía a un correo real y permite crear una contraseña propia.</p>
 <form id="staff-invite-form" novalidate><div class="field"><label for="staff-name">Nombre completo</label><input id="staff-name" type="text" autocomplete="name" required maxlength="120" minlength="5" aria-describedby="staff-name-error"><span class="field-error" id="staff-name-error" data-staff-error="nombre" role="status"></span></div>
 <div class="field"><label for="staff-email">Correo del operador</label><input id="staff-email" type="email" autocomplete="email" required maxlength="200" aria-describedby="staff-email-error"><span class="field-error" id="staff-email-error" data-staff-error="correo" role="status"></span></div>
+<div class="field"><label for="staff-rut">RUT personal del operador</label><input id="staff-rut" type="text" inputmode="text" autocomplete="off" required maxlength="12" placeholder="12.345.678-5" aria-describedby="staff-rut-error"><span class="field-error" id="staff-rut-error" data-staff-error="rut" role="status"></span></div>
 <button id="staff-invite-submit" class="btn btn-primary" type="submit">Enviar invitación</button></form></div></div>
 <div class="card registered-clients-card">
   <div class="admin-toolbar">
-    <div><h3>Clientes registrados</h3><p class="muted">Cuentas de clientes creadas en SEFEL. No incluye personas que solo enviaron una cotización.</p></div>
+    <div><h3>Clientes registrados</h3><p class="muted">Cuentas de clientes creadas en SEFEL. No incluye personas que solo enviaron una cotización.</p><p class="muted">Las cuentas antiguas sin RUT aparecen con un campo para completarlo. El RUT se guarda de forma privada y no se muestra en el listado.</p></div>
     <form id="registered-clients-search-form" class="registered-clients-search" role="search">
       <label class="sr-only" for="registered-clients-search">Buscar cliente registrado por nombre o correo</label>
       <input id="registered-clients-search" type="search" maxlength="100" autocomplete="off" placeholder="Buscar nombre o correo">
@@ -203,8 +205,8 @@
   <p class="field-help" id="registered-clients-feedback" role="status" aria-live="polite"></p>
   <div class="table-scroll">
     <table aria-label="Cuentas de clientes registrados en SEFEL">
-      <thead><tr><th>Nombre completo</th><th>Correo electrónico</th><th>Fecha de registro</th><th>Cuenta</th><th>Acciones</th></tr></thead>
-      <tbody id="registered-clients-body"><tr><td colspan="5">Selecciona «Usuarios» para consultar los clientes registrados.</td></tr></tbody>
+      <thead><tr><th>Nombre completo</th><th>Correo electrónico</th><th>Fecha de registro</th><th>Cuenta</th><th>RUT</th><th>Acciones</th></tr></thead>
+      <tbody id="registered-clients-body"><tr><td colspan="6">Selecciona «Usuarios» para consultar los clientes registrados.</td></tr></tbody>
     </table>
   </div>
   <div class="registered-clients-pagination">
