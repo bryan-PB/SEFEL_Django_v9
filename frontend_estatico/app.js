@@ -16,7 +16,7 @@
  const baseServices=Object.entries(serviceNames).map(([id,nombre])=>({id,nombre,descripcion:serviceDescriptions[id],activo:true,custom:false}));
  const priorityLabels={normal:'Normal',urgente:'Urgente',flexible:'Puede esperar'};
  let regionCatalog=[];
- const stateLabels={nueva:'Recibida',en_evaluacion:'En evaluación',cotizada:'Cotizada',cerrada:'Cerrada',vencida:'Vencida'};
+ const stateLabels={nueva:'Recibida',en_evaluacion:'En evaluación',cotizada:'Cotizada',aceptada:'Aceptada por cliente',cerrada:'Cerrada',vencida:'Vencida'};
  const dbVersion='sefel-v4-demo-1';
  const baseData={
   requests:[],clients:[],companies:[],emails:[],assets:[],services:structuredClone(baseServices),
@@ -24,7 +24,7 @@
   codes:{},folderTries:0,folderUntil:0,nextFolio:1
  };
  const data=loadDemo();
- let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null;
+ let sb=null,logged=false,staffRole='administrador',staffEmail='',staffName='',requests=[],projects=[],clients=[],emails=[],selectedRequest=null,clientRequests=[],clientRequestClaim=null,clientRequestLoadId=0;
  let currentView='inicio',currentTab='solicitudes',currentFilter='todas',currentSearch='',turnstileToken='',turnstileWidgetId=null;
  let folderRequestId=0,assetUploadInFlight=false;
  let staffPage=0,staffSearch='',staffLoadId=0;
@@ -234,8 +234,8 @@
  function formatError(error){return error instanceof Error?error.message:String(error||'Ocurrió un error.');}
  function safeUrl(url){return typeof url==='string'&&(url.startsWith('https://')||(demo&&url.startsWith('data:image/')))?url:'#';}
  function readableBadge(key){
-  const labels={nueva:'● Recibida',en_evaluacion:'◷ En evaluación',cotizada:'✓ Cotizada',cerrada:'✓ Cerrada',vencida:'⚠ Vencida',pendiente:'◷ Pendiente',procesando:'◷ Procesando',enviada:'✓ Enviada',fallida:'✕ Fallida',simulada:'Demo · no enviado'};
-  return `<span class="badge ${['fallida','vencida'].includes(key)?'red':['pendiente','nueva','procesando','simulada'].includes(key)?'amber':['cotizada','cerrada','enviada'].includes(key)?'green':''}">${escapeHtml(labels[key]||key)}</span>`;
+  const labels={nueva:'● Recibida',en_evaluacion:'◷ En evaluación',cotizada:'✓ Cotizada',aceptada:'✓ Aceptada por cliente',cerrada:'✓ Cerrada',vencida:'⚠ Vencida',pendiente:'◷ Pendiente',procesando:'◷ Procesando',enviada:'✓ Enviada',fallida:'✕ Fallida',simulada:'Demo · no enviado'};
+  return `<span class="badge ${['fallida','vencida'].includes(key)?'red':['pendiente','nueva','procesando','simulada'].includes(key)?'amber':['cotizada','aceptada','cerrada','enviada'].includes(key)?'green':''}">${escapeHtml(labels[key]||key)}</span>`;
  }
  function showView(name){
   if(!$("view-"+name))return;
@@ -702,7 +702,7 @@
  function clearStaffPrivateState(){
   staffAccessEpoch++;
   registeredClientsLoadId++;staffLoadId++;staffPage=0;staffSearch='';
-  requests=[];projects=[];clients=[];emails=[];staffRecords=[];selectedRequest=null;
+  requests=[];projects=[];clients=[];emails=[];staffRecords=[];selectedRequest=null;clientRequests=[];clientRequestClaim=null;clientRequestLoadId++;
   registeredClientsPage=0;registeredClientsSearch='';
   for(const id of [
    'requests-body','stats','project-list','email-body','staff-list',
@@ -743,6 +743,121 @@
    $('login-block').hidden=false;
    message('No se pudo verificar tu autorización. Por seguridad se ocultó la información privada. Comprueba la conexión y vuelve a ingresar.','error');
   }finally{staffRecheckInFlight=false;}
+ }
+ async function refreshClientRequests(){
+  if(!logged||staffRole!=='cliente'||demo||!sb)return;
+  const requestId=++clientRequestLoadId;
+  $('client-requests-feedback').textContent='Actualizando tus solicitudes…';
+  const {data,error}=await sb.rpc('sefel_cliente_mis_solicitudes');
+  if(error)throw error;
+  if(requestId!==clientRequestLoadId||!logged||staffRole!=='cliente')return;
+  clientRequests=Array.isArray(data)?data:[];
+  $('client-requests-feedback').textContent='';
+  renderClientRequests();
+ }
+ function renderClientRequests(){
+  const target=$('client-requests-list');
+  if(!target)return;
+  if(!clientRequests.length){
+   target.innerHTML=showEmpty('Todavía no tienes solicitudes vinculadas. Si ya recibiste una cotización, ingresa su folio y verifica el correo de contacto para agregarla.');
+   return;
+  }
+  target.innerHTML=clientRequests.map(req=>{
+   const dueDays=req.vigencia_hasta?diasHastaFechaChile(req.vigencia_hasta):null;
+   let quoteAction='';
+   if(req.estado==='cotizada'){
+    quoteAction=dueDays!==null&&dueDays<0
+     ?'<p class="client-request-note">El plazo de vigencia terminó. SEFEL actualizará el estado automáticamente.</p>'
+     :'<div class="client-request-quote"><p>Revisa la cotización que recibiste en tu correo. Vigencia hasta <strong>'+escapeHtml(fdateOnly(req.vigencia_hasta))+'</strong>.</p><button type="button" class="btn btn-primary" data-client-accept="'+escapeHtml(req.id)+'">Aceptar cotización</button></div>';
+   }else if(req.estado==='aceptada'){
+    quoteAction='<p class="client-request-note success">Cotización aceptada el '+escapeHtml(fdate(req.aceptada_en))+'. El equipo SEFEL ya puede continuar con la gestión.</p>';
+   }else if(req.estado==='vencida'){
+    quoteAction='<p class="client-request-note">'+(req.vencida_por==='cotizacion'?'La vigencia de la cotización terminó.':'El plazo de análisis terminó.')+'</p>';
+   }else if(req.estado==='cerrada'){
+    quoteAction='<p class="client-request-note">Esta solicitud se encuentra cerrada.</p>';
+   }else{
+    quoteAction='<p class="client-request-note">El equipo SEFEL está revisando los antecedentes de tu solicitud.</p>';
+   }
+   return '<article class="client-request-card"><div class="client-request-head"><div><strong>'+escapeHtml(folio(req.folio))+'</strong><span class="client-request-date">Recibida el '+escapeHtml(fdate(req.creado_en))+'</span></div>'+readableBadge(req.estado)+'</div><p class="client-request-service"><strong>'+escapeHtml(req.servicio_nombre||req.servicio_id||'Servicio')+'</strong> · '+escapeHtml(req.comuna||'')+'</p><p class="client-request-description">'+escapeHtml(req.descripcion||'')+'</p>'+quoteAction+'</article>';
+  }).join('');
+  all('[data-client-accept]').forEach(button=>button.addEventListener('click',()=>acceptClientQuote(button.dataset.clientAccept).catch(error=>message(formatError(error)))));
+ }
+ async function beginClientRequestLink(event){
+  event.preventDefault();
+  if(!logged||staffRole!=='cliente'||demo||!sb)return;
+  const raw=$('client-request-folio').value.trim(),folioValue=Number(raw);
+  if(!raw||!Number.isSafeInteger(folioValue)||folioValue<1){$('client-request-link-feedback').textContent='Ingresa un folio válido.';return;}
+  const button=$('client-request-link-submit');button.disabled=true;
+  $('client-request-link-feedback').textContent='Solicitando código…';
+  try{
+   const {data,error}=await sb.functions.invoke('client-request-access',{body:{action:'start',folio:folioValue}});
+   if(error)throw error;
+   if(data?.already_linked){
+    $('client-request-link-feedback').textContent='Esta solicitud ya estaba vinculada a tu cuenta.';
+    await refreshClientRequests();return;
+   }
+   if(!data?.challenge_id)throw new Error('No se pudo iniciar la verificación.');
+   clientRequestClaim={challengeId:data.challenge_id,folio:folioValue};
+   $('client-request-code-panel').hidden=false;
+   $('client-request-code-help').textContent=data.message||'Si el folio corresponde a una solicitud disponible, enviaremos un código al correo de contacto registrado.';
+   $('client-request-code').value='';
+   $('client-request-link-feedback').textContent='Revisa el correo de contacto de la solicitud. El código dura 10 minutos.';
+   $('client-request-code').focus();
+  }catch(error){
+   $('client-request-link-feedback').textContent=formatError(error);
+  }finally{button.disabled=false;}
+ }
+ async function confirmClientRequestLink(event){
+  event.preventDefault();
+  if(!logged||staffRole!=='cliente'||demo||!sb||!clientRequestClaim)return;
+  const code=$('client-request-code').value.trim();
+  if(!/^\d{6}$/.test(code)){$('client-request-link-feedback').textContent='El código debe tener seis dígitos.';return;}
+  const button=$('client-request-code-submit');button.disabled=true;
+  $('client-request-link-feedback').textContent='Verificando código…';
+  try{
+   const {data,error}=await sb.functions.invoke('client-request-access',{body:{action:'confirm',challenge_id:clientRequestClaim.challengeId,code}});
+   if(error)throw error;
+   if(!data?.ok)throw new Error('No se pudo vincular la solicitud.');
+   clientRequestClaim=null;
+   $('client-request-code-panel').hidden=true;
+   $('client-request-link-form').reset();$('client-request-code-form').reset();
+   await refreshClientRequests();
+   $('client-request-link-feedback').textContent='Solicitud vinculada correctamente. Ya puedes consultar su estado y aceptar una cotización vigente.';
+  }catch(error){
+   $('client-request-link-feedback').textContent=formatError(error);
+  }finally{button.disabled=false;}
+ }
+ function cancelClientRequestLink(){
+  clientRequestClaim=null;
+  $('client-request-code-panel').hidden=true;
+  $('client-request-code-form').reset();
+  $('client-request-link-feedback').textContent='Verificación cancelada. Puedes solicitar otro código cuando lo necesites.';
+ }
+ async function acceptClientQuote(id){
+  if(!logged||staffRole!=='cliente'||demo||!sb)return;
+  const request=clientRequests.find(item=>item.id===id);
+  if(!request||request.estado!=='cotizada')return;
+  const approved=await showSefelDialog({
+   title:'¿Aceptar esta cotización?',
+   message:'Vas a confirmar la cotización de '+folio(request.folio)+'. Al aceptarla, SEFEL registrará la fecha y hora y el equipo podrá continuar con la gestión.',
+   actionLabel:'Aceptar cotización',kind:'info'
+  });
+  if(!approved)return;
+  const button=all('[data-client-accept]').find(item=>item.dataset.clientAccept===id);
+  if(button)button.disabled=true;
+  try{
+   const {data,error}=await sb.rpc('sefel_cliente_aceptar_cotizacion',{p_solicitud_id:id});
+   if(error)throw error;
+   await refreshClientRequests();
+   if(data?.accepted){
+    await showSefelDialog({title:'Cotización aceptada',message:'Tu aceptación quedó registrada correctamente. El equipo SEFEL podrá continuar con la solicitud.',actionLabel:'Aceptar',kind:'success',notice:true});
+   }else if(data?.estado==='vencida'){
+    await showSefelDialog({title:'La cotización venció',message:'El plazo de vigencia terminó antes de tu confirmación. La solicitud quedó registrada como Vencida.',actionLabel:'Aceptar',kind:'warning',notice:true});
+   }
+  }catch(error){
+   message(formatError(error));
+   if(button)button.disabled=false;
+  }
  }
  async function displayAuth(){
   const checkId=++authViewCheckId;
@@ -797,8 +912,8 @@
   if(!logged)$('operator-password-panel').hidden=true;
   if(isClient){
    $('client-user-line').textContent=staffName+' · '+staffEmail+' · Cliente';
-   // No consultar solicitudes ni administrar el contenido desde cuentas cliente.
    setRoleControls();
+   refreshClientRequests().catch(error=>{$('client-requests-feedback').textContent='No pudimos cargar tus solicitudes. Intenta actualizar.';console.warn('Solicitudes del cliente',formatError(error));});
   }else if(isStaff){
    $('admin-user-line').textContent=demo?'Modo demostración local · sin autenticar':
     `${staffEmail} · ${staffRole==='consulta'?'Consulta (solo lectura)':staffRole==='operador'?'Operador':'Administrador'}`;
@@ -982,8 +1097,9 @@
   if(req.estado==='vencida')return 1;
   if(pending&&req.prioridad==='flexible')return 3;
   if(pending)return 2;
-  if(req.estado==='cotizada')return 4;
-  return 5;
+  if(req.estado==='aceptada')return 4;
+  if(req.estado==='cotizada')return 5;
+  return 6;
  }
  function requestDeadlineTimestamp(req){
   const info=requestDeadlineInfo(req);
@@ -1006,7 +1122,7 @@
   persist();
  }
  function renderStats(){
-  const metrics=[['Solicitudes',requests.length],['Recibidas',requests.filter(r=>r.estado==='nueva').length],['En evaluación',requests.filter(r=>r.estado==='en_evaluacion').length],['Vencidas',requests.filter(r=>r.estado==='vencida').length],['Urgentes',requests.filter(r=>r.urgente&&r.estado!=='cerrada').length]];
+  const metrics=[['Solicitudes',requests.length],['Recibidas',requests.filter(r=>r.estado==='nueva').length],['En evaluación',requests.filter(r=>r.estado==='en_evaluacion').length],['Aceptadas',requests.filter(r=>r.estado==='aceptada').length],['Vencidas',requests.filter(r=>r.estado==='vencida').length],['Urgentes',requests.filter(r=>r.urgente&&r.estado!=='cerrada').length]];
   $('stats').innerHTML=metrics.map(([label,n])=>`<div class="stat"><strong>${n}</strong><span>${label}</span></div>`).join('');
  }
  function renderRequests(){
@@ -1024,7 +1140,7 @@
   else{
    const [a,h]=await Promise.all([
     sb.from('archivo_solicitud').select('*').eq('solicitud_id',id),
-    sb.from('historial_estado').select('id,estado_anterior,estado_nuevo,cambiado_en').eq('solicitud_id',id).order('cambiado_en',{ascending:false})
+    sb.from('historial_estado').select('id,estado_anterior,estado_nuevo,cambiado_en,actor_cliente_nombre').eq('solicitud_id',id).order('cambiado_en',{ascending:false})
    ]);
    if(a.error||h.error)throw (a.error||h.error);
    // No emitir enlaces firmados persistentes: cada descarga revisa RLS con la sesión actual.
@@ -1032,12 +1148,12 @@
   }
   if(currentEpoch!==staffAccessEpoch||!logged||staffRole==='cliente')return;
   const html=`<div class="admin-toolbar"><div><h3>Detalle ${folio(r.folio)}</h3><p class="muted">Registrada el ${fdate(r.creado_en)}.</p></div><button class="btn btn-secondary small" type="button" id="detail-close">Cerrar detalle</button></div>
-   ${r.contacto_origen==='historico'?'<p class="field-help">Contacto histórico: copia de los datos disponibles al migrar; puede no coincidir con el formulario original.</p>':''}<div class="request-details-grid"><p><strong>Cliente</strong>${escapeHtml(r.cliente?.nombre||'—')}</p><p><strong>Correo</strong>${escapeHtml(r.cliente?.correo||'—')}</p><p><strong>Teléfono</strong>${renderContactPhone(r.cliente?.telefono)}</p><p><strong>Empresa</strong>${escapeHtml(r.cliente?.empresa?.razon_social||'Particular')}</p><p><strong>RUT de empresa</strong>${renderContactRut(r.cliente?.empresa?.rut_empresa)}</p><p><strong>Servicio</strong>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||'—')}</p><p><strong>Comuna</strong>${escapeHtml(r.comuna)}</p><p><strong>Prioridad</strong>${escapeHtml(priorityLabels[r.prioridad]||(r.urgente?'Urgente':'Normal'))}</p><p><strong>Estado actual</strong>${stateLabels[r.estado]}</p><p><strong>Orden de compra</strong>${escapeHtml(r.orden_compra||'—')}</p><p><strong>Centro de costo</strong>${escapeHtml(r.centro_costo||'—')}</p></div>
+   ${r.contacto_origen==='historico'?'<p class="field-help">Contacto histórico: copia de los datos disponibles al migrar; puede no coincidir con el formulario original.</p>':''}<div class="request-details-grid"><p><strong>Cliente</strong>${escapeHtml(r.cliente?.nombre||'—')}</p><p><strong>Correo</strong>${escapeHtml(r.cliente?.correo||'—')}</p><p><strong>Teléfono</strong>${renderContactPhone(r.cliente?.telefono)}</p><p><strong>Empresa</strong>${escapeHtml(r.cliente?.empresa?.razon_social||'Particular')}</p><p><strong>RUT de empresa</strong>${renderContactRut(r.cliente?.empresa?.rut_empresa)}</p><p><strong>Servicio</strong>${escapeHtml(serviceNames[r.servicio_id]||r.servicio?.nombre||'—')}</p><p><strong>Comuna</strong>${escapeHtml(r.comuna)}</p><p><strong>Prioridad</strong>${escapeHtml(priorityLabels[r.prioridad]||(r.urgente?'Urgente':'Normal'))}</p><p><strong>Estado actual</strong>${stateLabels[r.estado]}</p>${r.aceptada_en?`<p><strong>Aceptada por cliente</strong>${fdate(r.aceptada_en)}${history.find(item=>item.estado_nuevo==='aceptada'&&item.actor_cliente_nombre)?` · ${escapeHtml(history.find(item=>item.estado_nuevo==='aceptada').actor_cliente_nombre)}`:''}</p>`:''}<p><strong>Orden de compra</strong>${escapeHtml(r.orden_compra||'—')}</p><p><strong>Centro de costo</strong>${escapeHtml(r.centro_costo||'—')}</p></div>
    <div class="detail-section"><h4>Plazos automáticos</h4><p>${r.cotizada_en?`Cotización enviada el ${fdate(r.cotizada_en)}. Vigencia hasta ${fdateOnly(r.vigencia_hasta)}.`:`Plazo de análisis: vence el ${fdate(r.analisis_vence_en)}.`}</p>${r.estado==='vencida'?`<p><strong>Motivo:</strong> ${r.vencida_por==='cotizacion'?'La cotización superó su vigencia.':'No se completó el análisis dentro de 30 días.'}</p>`:''}<p class="field-help">SEFEL revisa ambos plazos automáticamente cada 15 minutos.</p></div>
    <div class="detail-section"><h4>Descripción</h4><p>${escapeHtml(r.descripcion)}</p></div>
    <div class="detail-section"><h4>Adjuntos (${attachments.length})</h4>${attachments.map((a,index)=>`<div class="folder-document"><span>📎 ${escapeHtml(a.nombre_original||'Documento')}</span>${demo?'<span class="muted">Archivo de demostración</span>':`<button type="button" class="btn btn-secondary small" data-download-attachment="${index}">Descargar</button>`}</div>`).join('')||'<p class="muted">Sin adjuntos.</p>'}</div>
    <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''} ${k==='vencida'&&r.estado!=='vencida'?'disabled':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha de recepción (automática)</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||fechaIngresoChile(r.creado_en))}" disabled aria-describedby="detail-issued-help"><span id="detail-issued-help" class="field-help">Se fija al recibir la solicitud y no puede modificarse.</span></div><div class="field"><label for="detail-expiry">Vigencia de cotización</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" min="${escapeHtml(fechaHoyChile())}" ${canEditExpiry?'':'disabled'}><span class="field-help">Se establece automáticamente por 30 días al marcar la solicitud como Cotizada. Después puedes ajustarla, pero no fijar fechas anteriores a hoy.</span></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteRequest?'<button id="detail-delete-request" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar solicitud</button>':''}</div>
-   <div class="detail-section"><h4>Historial de estados</h4>${history.map(h=>`<p>${fdate(h.cambiado_en)} · ${escapeHtml(stateLabels[h.estado_anterior]||h.estado_anterior)} → <strong>${escapeHtml(stateLabels[h.estado_nuevo]||h.estado_nuevo)}</strong></p>`).join('')||'<p class="muted">Todavía no hay cambios.</p>'}</div>`;
+   <div class="detail-section"><h4>Historial de estados</h4>${history.map(h=>`<p>${fdate(h.cambiado_en)} · ${escapeHtml(stateLabels[h.estado_anterior]||h.estado_anterior)} → <strong>${escapeHtml(stateLabels[h.estado_nuevo]||h.estado_nuevo)}</strong>${h.actor_cliente_nombre?` · Cliente: ${escapeHtml(h.actor_cliente_nombre)}`:''}</p>`).join('')||'<p class="muted">Todavía no hay cambios.</p>'}</div>`;
   $('request-detail').innerHTML=html;$('request-detail').hidden=false;
   if(!demo){
    all('[data-download-attachment]').forEach(button=>button.addEventListener('click',async()=>{
@@ -1920,6 +2036,10 @@
   $('operator-password-form').addEventListener('submit',updateOperatorPassword);
   $('account-change-password').addEventListener('click',openPasswordChange);
   $('client-change-password').addEventListener('click',openPasswordChange);
+  $('client-requests-refresh').addEventListener('click',()=>refreshClientRequests().catch(error=>message(formatError(error))));
+  $('client-request-link-form').addEventListener('submit',beginClientRequestLink);
+  $('client-request-code-form').addEventListener('submit',confirmClientRequestLink);
+  $('client-request-code-cancel').addEventListener('click',cancelClientRequestLink);
   $('account-password-cancel').addEventListener('click',cancelPasswordChange);
   $('status-filter').addEventListener('change',e=>{currentFilter=e.target.value;renderRequests();});
   $('request-search').addEventListener('input',e=>{currentSearch=e.target.value.trim().toLowerCase();renderRequests();});
@@ -1961,6 +2081,10 @@
   setInterval(()=>{
    if(demo||document.visibilityState!=='visible'||!logged||staffRole==='cliente'||currentView!=='admin'||currentTab!=='solicitudes'||!$('request-detail').hidden)return;
    refreshDashboard().catch(e=>console.warn('Actualización automática de solicitudes',e));
+  },5*60*1000);
+  setInterval(()=>{
+   if(demo||document.visibilityState!=='visible'||!logged||staffRole!=='cliente')return;
+   refreshClientRequests().catch(e=>console.warn('Actualización automática de solicitudes del cliente',e));
   },5*60*1000);
  }
  init();
