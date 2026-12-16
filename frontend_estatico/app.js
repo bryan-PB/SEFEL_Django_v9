@@ -1948,7 +1948,7 @@
   // Refresca el tablero mientras el personal lo tiene visible; el cron de PostgreSQL
   // sigue siendo quien cambia los estados aunque nadie tenga abierta la página.
   setInterval(()=>{
-   if(demo||document.visibilityState!=='visible'||!logged||staffRole==='cliente'||currentView!=='admin'||currentTab!=='solicitudes')return;
+   if(demo||document.visibilityState!=='visible'||!logged||staffRole==='cliente'||currentView!=='admin'||currentTab!=='solicitudes'||!$('request-detail').hidden)return;
    refreshDashboard().catch(e=>console.warn('Actualización automática de solicitudes',e));
   },5*60*1000);
  }
