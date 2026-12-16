@@ -1945,6 +1945,12 @@
   if(viewFromDjango&&$('view-'+viewFromDjango))showView(viewFromDjango);
   if(location.hash.startsWith('#')){const desired=location.hash.slice(1);if($('view-'+desired))showView(desired);}
   if(passwordFlow)showView('admin');
+  // Refresca el tablero mientras el personal lo tiene visible; el cron de PostgreSQL
+  // sigue siendo quien cambia los estados aunque nadie tenga abierta la página.
+  setInterval(()=>{
+   if(demo||document.visibilityState!=='visible'||!logged||staffRole==='cliente'||currentView!=='admin'||currentTab!=='solicitudes')return;
+   refreshDashboard().catch(e=>console.warn('Actualización automática de solicitudes',e));
+  },5*60*1000);
  }
  init();
 })();
