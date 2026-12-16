@@ -6,7 +6,7 @@ BEGIN;
 
 ALTER TABLE public.solicitud
   ADD COLUMN IF NOT EXISTS aceptada_en timestamptz,
-  ADD COLUMN IF NOT EXISTS aceptada_por uuid REFERENCES auth.users(id) ON DELETE SET NULL;
+  ADD COLUMN IF NOT EXISTS aceptada_por uuid;
 
 ALTER TABLE public.solicitud
   DROP CONSTRAINT IF EXISTS solicitud_estado_check;
