@@ -82,10 +82,10 @@ export function renderNotification(input:MailDetails):MailContent{
 }
 
 export function renderClientRequestAccessCode(code:string):MailContent{
- if(!/^\\d{6}$/.test(code))throw Error('Código de verificación inválido');
+ if(!/^\d{6}$/.test(code))throw Error('Código de verificación inválido');
  return {
   subject:'SEFEL: código para vincular tu solicitud',
-  text:'Tu código para vincular una solicitud de cotización en SEFEL es '+code+'.\\n\\nCaduca en 10 minutos. No lo compartas. Si no solicitaste este acceso, ignora el mensaje.',
+  text:'Tu código para vincular una solicitud de cotización en SEFEL es '+code+'.\n\nCaduca en 10 minutos. No lo compartas. Si no solicitaste este acceso, ignora el mensaje.',
   html:makeHtml({
    urgent:false,kind:'ACCESO A SOLICITUD',heading:'Confirma el acceso a tu solicitud',
    greeting:'Hola,',
