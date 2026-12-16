@@ -1085,8 +1085,12 @@
     if(expiryChanged)item.vigencia_hasta=expiry;
     if(item.estado!==status){
      const previous=item.estado;
-     item.historial.unshift({estado_anterior:previous,estado_nuevo:status,cambiado_en:dateNow()});
-     if(status==='cotizada'){
+     const analysisAlreadyExpired=status==='cotizada'&&['nueva','en_evaluacion'].includes(previous)&&item.analisis_vence_en&&Date.now()>=Date.parse(item.analisis_vence_en);
+     const actualStatus=analysisAlreadyExpired?'vencida':status;
+     item.historial.unshift({estado_anterior:previous,estado_nuevo:actualStatus,cambiado_en:dateNow()});
+     if(analysisAlreadyExpired){
+      item.vencida_por='analisis';
+     }else if(status==='cotizada'){
       item.cotizada_en=dateNow();
       if(!item.vigencia_hasta||item.vigencia_hasta<fechaHoyChile())item.vigencia_hasta=sumarDiasFecha(fechaHoyChile(),30);
       item.vencida_por=null;
@@ -1099,7 +1103,7 @@
        item.cotizada_en=null;item.vigencia_hasta=null;
       }
      }
-     item.estado=status;
+     item.estado=actualStatus;
     }
     // La recepción y el plazo interno son automáticos; solo la vigencia de cotización es editable.
     persist();
@@ -1114,7 +1118,12 @@
     }
    }
    await refreshDashboard();
-   message(demo?'Cambio guardado en la demostración local.':'Cambios guardados en Supabase. La fecha de emisión permanece fija.','success');
+   const updated=requests.find(item=>item.id===id);
+   if(status==='cotizada'&&updated?.estado==='vencida'&&updated.vencida_por==='analisis'){
+    message('El plazo interno de 30 días ya había vencido. SEFEL dejó la solicitud en estado Vencida. Revisa si corresponde reabrirla antes de emitir una cotización.','error');
+    return;
+   }
+   message(demo?'Cambio guardado en la demostración local.':'Cambios guardados en Supabase. La fecha de recepción permanece fija.','success');
   }finally{btn.disabled=false;}
  }
  // Primera confirmación: advertencia; segunda: escritura del identificador exacto.
