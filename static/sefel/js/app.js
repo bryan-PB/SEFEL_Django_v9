@@ -978,7 +978,7 @@
  }
  function requestQueueRank(req){
   const pending=['nueva','en_evaluacion'].includes(req.estado);
-  if(pending&&(req.prioridad==='urgente'||req.urgente))return 0;
+  if(req.estado!=='cerrada'&&(req.prioridad==='urgente'||req.urgente))return 0;
   if(req.estado==='vencida')return 1;
   if(pending&&req.prioridad==='flexible')return 3;
   if(pending)return 2;
