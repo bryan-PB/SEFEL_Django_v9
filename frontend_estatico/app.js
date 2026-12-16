@@ -627,7 +627,7 @@
   }catch(error){
    const detail=String(error?.message||'').toLowerCase();
    feedback.textContent=/already registered|email_exists|correo ya está asociado|identidad_persona|database error saving new user|23505/.test(detail)
-    ?'No se pudo crear la cuenta: el correo o el RUT ya está asociado a una cuenta SEFEL. Si ya tienes una cuenta, inicia sesión o recupera tu contraseña.'
+    ?'No se pudo crear la cuenta. El correo o el RUT puede estar asociado a otra cuenta, o el administrador debe completar primero el RUT de las cuentas activas anteriores.'
     :'No fue posible completar el registro. '+formatError(error);
   }
   finally{button.disabled=false;}
