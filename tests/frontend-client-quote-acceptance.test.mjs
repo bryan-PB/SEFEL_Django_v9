@@ -13,12 +13,10 @@ const edge=read('supabase/functions/client-request-access/handler.ts');
 const config=read('supabase/config.toml');
 
 test('El portal de cliente muestra solicitudes, vinculación OTP y aceptación',()=>{
- for(const id of ['client-requests-list','client-request-link-form','client-request-code-form','client-request-code-panel','client-request-folio','client-request-code','client-request-accept']) {
-  if(id==='client-request-accept')continue; // Los botones se generan por solicitud cotizada.
-  assert.ok(html.includes('id="'+id+'"'),id);
- }
+ for(const id of ['client-requests-list','client-request-link-form','client-request-code-form','client-request-code-panel','client-request-folio','client-request-code']) assert.ok(html.includes('id="'+id+'"'),id);
  assert.match(app,/sefel_cliente_mis_solicitudes/);
  assert.match(app,/sefel_cliente_aceptar_cotizacion/);
+ assert.match(app,/normalizedFolio=raw\.replace\(\/\^SEF-\?\//);
  assert.match(app,/Aceptar cotización/);
  assert.match(html,/correo de contacto/);
 });
