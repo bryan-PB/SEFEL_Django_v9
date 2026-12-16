@@ -58,6 +58,8 @@ test('El cron de PostgreSQL vence análisis y cotizaciones sin depender del nave
 
 test('Vencida distingue si caducó el análisis interno o la cotización',()=>{
  assert.match(migration,/vencida_por IN \('analisis', 'cotizacion'\)/);
+ assert.match(migration,/estado <> 'cotizada' OR \(vigencia_hasta IS NOT NULL AND cotizada_en IS NOT NULL\)/);
+ assert.match(migration,/estado <> 'vencida' OR vencida_por IS NOT NULL/);
  assert.match(migration,/NEW\.vencida_por := 'analisis'/);
  assert.match(migration,/NEW\.vencida_por := 'cotizacion'/);
  assert.match(migration,/OLD\.estado IN \('nueva', 'en_evaluacion'\)\s+AND now\(\) >= OLD\.analisis_vence_en/);
