@@ -6,7 +6,7 @@ import {asBase64Url,createMimeMessage,renderClientRequestAccessCode} from '../ma
 
 const GENERIC_MESSAGE='Si el folio corresponde a una solicitud disponible, enviaremos un código al correo de contacto registrado. Introduce ese código para vincularla.';
 
-async function gmailSend(to:string,code:string,fetcher:typeof fetch,env:(name:string)=>string){
+async function gmailSend(to:string,code:string,folio:number,fetcher:typeof fetch,env:(name:string)=>string){
  const required=['GMAIL_CLIENT_ID','GMAIL_CLIENT_SECRET','GMAIL_REFRESH_TOKEN','GMAIL_FROM'];
  if(required.some(name=>!env(name)))throw Error('Gmail no está configurado');
  const access=await fetcher('https://oauth2.googleapis.com/token',{
@@ -20,7 +20,7 @@ async function gmailSend(to:string,code:string,fetcher:typeof fetch,env:(name:st
  if(!access.ok)throw Error('No se pudo iniciar sesión en Gmail');
  const token=await access.json();
  if(typeof token.access_token!=='string')throw Error('Token Gmail ausente');
- const {subject,text,html}=renderClientRequestAccessCode(code);
+ const {subject,text,html}=renderClientRequestAccessCode(code,folio);
  const raw=asBase64Url(createMimeMessage({from:env('GMAIL_FROM'),to,subject,text,html}));
  const sent=await fetcher('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{
   method:'POST',signal:AbortSignal.timeout(8000),
@@ -105,7 +105,7 @@ export function createClientRequestAccessHandler(deps:{
        return json({error:'Ya solicitaste varios códigos. Espera 15 minutos antes de intentarlo nuevamente.'},429,cors);
       if(reserved==='started'){
        try{
-        await gmailSend(email,code,fetcher,env);
+        await gmailSend(email,code,folio,fetcher,env);
        }catch{
         try{await admin.rpc('sefel_cliente_solicitud_claim_cancel',{p_challenge_id:challengeId,p_user_id:user.id});}
         catch{console.error('No se pudo cancelar el desafío de vinculación');}
