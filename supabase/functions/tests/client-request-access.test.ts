@@ -106,6 +106,6 @@ Deno.test('Correo de vinculación: solo admite seis dígitos y explica la caduci
  equal(mail.subject.includes('vincular SEF-000015'),true);
  equal(mail.text.includes('123456'),true);
  equal(mail.text.includes('10 minutos'),true);
- let rejected=false;try{renderClientRequestAccessCode('12x456');}catch{rejected=true;}
+ let rejected=false;try{renderClientRequestAccessCode('12x456',15);}catch{rejected=true;}
  equal(rejected,true);
 });
