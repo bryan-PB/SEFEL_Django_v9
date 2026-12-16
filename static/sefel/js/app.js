@@ -786,8 +786,8 @@
  async function beginClientRequestLink(event){
   event.preventDefault();
   if(!logged||staffRole!=='cliente'||demo||!sb)return;
-  const raw=$('client-request-folio').value.trim(),folioValue=Number(raw);
-  if(!raw||!Number.isSafeInteger(folioValue)||folioValue<1){$('client-request-link-feedback').textContent='Ingresa un folio válido.';return;}
+  const raw=$('client-request-folio').value.trim().toUpperCase(),normalizedFolio=raw.replace(/^SEF-?/,'').replace(/^0+(?=\d)/,''),folioValue=Number(normalizedFolio);
+  if(!raw||!/^\d{1,9}$/.test(normalizedFolio)||!Number.isSafeInteger(folioValue)||folioValue<1){$('client-request-link-feedback').textContent='Ingresa un folio válido.';return;}
   const button=$('client-request-link-submit');button.disabled=true;
   $('client-request-link-feedback').textContent='Solicitando código…';
   try{
