@@ -9,7 +9,7 @@ function fixture(role='administrador'){
  const $=id=>{if(!nodes.has(id))nodes.set(id,{innerHTML:'',textContent:'',disabled:false});return nodes.get(id);};
  const context={$,logged:true,staffRole:role,staffAccessEpoch:1,staffLoadId:0,staffPage:0,staffSearch:'',staffRecords:[],demo:false,
  sb:{rpc:async(name,args)=>{calls.push({name,args});return {data:rows.filter(r=>!args.p_search||r.nombre.toLowerCase().includes(args.p_search.toLowerCase())).slice(args.p_offset,args.p_offset+args.p_limit),error:null};}},
- escapeHtml:String,accountState:()=> 'Activa',accountButtons:()=>'<button>Editar</button>',bindAccountButtons:()=>{}};
+ escapeHtml:String,accountState:()=> 'Activa',identityRutEditor:()=>'<span>RUT</span>',accountButtons:()=>'<button>Editar</button>',bindAccountButtons:()=>{},bindIdentityRutForms:()=>{}};
  const a=app.indexOf(' async function fetchStaff(){'),b=app.indexOf(' function validateStaffField',a);
  const load=runInNewContext(app.slice(a,b)+';fetchStaff',context);
  return {load,context,calls,$};
