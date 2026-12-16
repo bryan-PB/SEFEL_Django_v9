@@ -10,7 +10,7 @@ const publicHtml=read('frontend_estatico/index.html');
 const djangoHtml=read('core/templates/core/index.html');
 const publicCss=read('frontend_estatico/styles.css');
 const djangoCss=read('static/sefel/css/styles.css');
-const migration=read('supabase/migrations/20261216000400_sefel_request_deadlines.sql');
+const migration=read('supabase/migrations/20261216210014_sefel_request_deadlines.sql');
 
 function extractFunction(source,signature){
  const start=source.indexOf(signature);
