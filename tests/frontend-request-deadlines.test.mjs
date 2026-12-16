@@ -47,7 +47,7 @@ test('Al marcar Cotizada se registra el envío y se asignan 30 días de vigencia
 test('El cron de PostgreSQL vence análisis y cotizaciones sin depender del navegador',()=>{
  assert.match(migration,/estado IN \('nueva', 'en_evaluacion'\)\s+AND now\(\) >= analisis_vence_en/);
  assert.match(migration,/estado = 'cotizada'\s+AND vigencia_hasta IS NOT NULL\s+AND v_hoy_chile > vigencia_hasta/);
- assert.match(migration,/cron\.schedule\(\s+'sefel-request-expiry-every-15-min',\s+'\\*\/15 \* \* \* \*'/);
+ assert.match(migration,/cron\.schedule\(\s+'sefel-request-expiry-every-15-min',\s+'\*\/15 \* \* \* \*'/);
  assert.match(migration,/SELECT public\.sefel_actualizar_vencimientos\(\)/);
 });
 
