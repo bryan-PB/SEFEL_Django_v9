@@ -41,8 +41,11 @@ test('Cada solicitud nueva recibe un plazo interno de 30 días desde su creació
 test('Al marcar Cotizada se registra el envío y se asignan 30 días de vigencia',()=>{
  assert.match(migration,/NEW\.cotizada_en := now\(\)/);
  assert.match(migration,/NEW\.vigencia_hasta := v_hoy_chile \+ 30/);
+ assert.match(migration,/La vigencia solo se puede ajustar después de enviar la cotización/);
+ assert.match(migration,/UPDATE public\.solicitud\s+SET vigencia_hasta = NULL\s+WHERE estado IN \('nueva', 'en_evaluacion'\)/);
  assert.match(migration,/OLD\.estado IN \('cotizada', 'vencida', 'cerrada'\)\s+AND NEW\.estado IN \('nueva', 'en_evaluacion'\)/);
- assert.match(frontend,/Al marcar la solicitud como Cotizada se inicia una vigencia predeterminada de 30 días/);
+ assert.match(migration,/NEW\.estado = 'cotizada'\s+AND OLD\.estado IN \('nueva', 'en_evaluacion'\)\s+AND now\(\) >= OLD\.analisis_vence_en/);
+ assert.match(frontend,/Se establece automáticamente por 30 días al marcar la solicitud como Cotizada/);
 });
 
 test('El cron de PostgreSQL vence análisis y cotizaciones sin depender del navegador',()=>{
