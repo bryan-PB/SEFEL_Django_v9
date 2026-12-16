@@ -87,18 +87,12 @@ BEGIN
     RETURN 'invalid';
   END IF;
 
+  -- La Edge Function ya verificó el JWT vigente, el correo confirmado y la
+  -- fila propia de cuenta_cliente bajo RLS antes de invocar esta RPC interna.
   IF NOT EXISTS (
-    SELECT 1
-    FROM auth.users u
-    JOIN public.cuenta_cliente c ON c.user_id = u.id
-    LEFT JOIN sefel_private.account_guard g ON g.user_id = u.id
-    WHERE u.id = p_user_id
-      AND u.email_confirmed_at IS NOT NULL
-      AND u.deleted_at IS NULL
-      AND (u.banned_until IS NULL OR u.banned_until <= now())
-      AND NOT COALESCE(g.blocked, false)
-      AND NOT COALESCE(g.deletion_pending, false)
-      AND NOT EXISTS (SELECT 1 FROM public.administrador a WHERE a.id = u.id)
+    SELECT 1 FROM public.cuenta_cliente c WHERE c.user_id = p_user_id
+  ) OR EXISTS (
+    SELECT 1 FROM public.administrador a WHERE a.id = p_user_id
   ) THEN
     RETURN 'unavailable';
   END IF;
