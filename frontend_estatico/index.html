@@ -165,7 +165,7 @@
 <h4>Vincular una solicitud existente</h4>
 <p class="muted">Ingresa el folio de tu solicitud. Enviaremos un código de seis dígitos al correo de contacto que quedó registrado cuando se solicitó la cotización.</p>
 <form id="client-request-link-form" class="client-request-link-form">
-<div class="field"><label for="client-request-folio">Folio de solicitud</label><input id="client-request-folio" type="number" min="1" step="1" inputmode="numeric" placeholder="Ej.: 15" required></div>
+<div class="field"><label for="client-request-folio">Folio de solicitud</label><input id="client-request-folio" type="text" inputmode="text" autocomplete="off" maxlength="13" pattern="(SEF-)?[0-9]{1,9}" placeholder="Ej.: SEF-000015" required></div>
 <button type="submit" id="client-request-link-submit" class="btn btn-primary">Enviar código</button>
 </form>
 <div hidden id="client-request-code-panel" class="client-request-code-panel">
