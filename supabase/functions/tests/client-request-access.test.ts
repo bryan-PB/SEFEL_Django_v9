@@ -7,7 +7,7 @@ function fixture(opts:{account?:boolean;confirmed?:boolean;request?:any;reserved
   ENABLE_QUOTE_EMAIL_OTP:'true',
   EMAIL_OTP_HASH_SECRET:'test-only-otp-secret-with-thirty-two-characters',
   GMAIL_CLIENT_ID:'fake-client',GMAIL_CLIENT_SECRET:'fake-secret',
-  GMAIL_REFRESH_TOKEN:'fake-refresh',GMAIL_FROM:'SEFEL <sefel@example.cl>',
+  GMAIL_REFRESH_TOKEN:'fake-refresh',GMAIL_FROM:'sefel@example.cl',
   ALLOWED_ORIGINS:'https://bryan-pb.github.io'
  };
  for(const [key,value] of Object.entries(env))Deno.env.set(key,value);
