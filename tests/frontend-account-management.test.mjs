@@ -27,6 +27,6 @@ test('No gestionar administradores, usuarios sin permisos ni cuentas pendientes'
 });
 test('Las dos plantillas tienen columna Acciones y comparten JavaScript',()=>{
  assert.equal(app,read('static/sefel/js/app.js'));
- for(const p of ['frontend_estatico/index.html','core/templates/core/index.html'])assert.match(read(p),/<th>Cuenta<\/th><th>Acciones<\/th>/);
+ for(const p of ['frontend_estatico/index.html','core/templates/core/index.html'])assert.match(read(p),/<th>Cuenta<\/th><th>RUT<\/th><th>Acciones<\/th>/);
  assert.match(app,/finish\(returnVerification&&double\?input.value:true\)/);
 });
