@@ -5,6 +5,7 @@ function equal(a:unknown,b:unknown){if(JSON.stringify(a)!==JSON.stringify(b))thr
 function fixture(opts:{account?:boolean;confirmed?:boolean;request?:any;reserved?:string;linked?:boolean}={}){
  const env:Record<string,string>={
   ENABLE_QUOTE_EMAIL_OTP:'true',
+  ENABLE_QUOTE_RECEIPTS:'true',
   EMAIL_OTP_HASH_SECRET:'test-only-otp-secret-with-thirty-two-characters',
   GMAIL_CLIENT_ID:'fake-client',GMAIL_CLIENT_SECRET:'fake-secret',
   GMAIL_REFRESH_TOKEN:'fake-refresh',GMAIL_FROM:'sefel@example.cl',
