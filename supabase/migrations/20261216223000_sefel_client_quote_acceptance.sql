@@ -459,13 +459,17 @@ SECURITY DEFINER
 SET search_path TO ''
 AS $function$
 DECLARE
-  v_actor_cliente_id uuid := (SELECT auth.uid());
+  v_actor_cliente_id uuid;
   v_actor_cliente_nombre text;
 BEGIN
   IF OLD.estado IS DISTINCT FROM NEW.estado THEN
-    SELECT c.nombre INTO v_actor_cliente_nombre
-    FROM public.cuenta_cliente c
-    WHERE c.user_id = v_actor_cliente_id;
+    IF NEW.estado = 'aceptada'
+       AND NEW.aceptada_por = (SELECT auth.uid()) THEN
+      v_actor_cliente_id := NEW.aceptada_por;
+      SELECT c.nombre INTO v_actor_cliente_nombre
+      FROM public.cuenta_cliente c
+      WHERE c.user_id = v_actor_cliente_id;
+    END IF;
 
     INSERT INTO public.historial_estado(
       solicitud_id,
@@ -480,7 +484,7 @@ BEGIN
       NEW.actualizada_por,
       OLD.estado,
       NEW.estado,
-      CASE WHEN v_actor_cliente_nombre IS NOT NULL THEN v_actor_cliente_id ELSE NULL END,
+      v_actor_cliente_id,
       v_actor_cliente_nombre
     );
   END IF;
