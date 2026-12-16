@@ -19,7 +19,8 @@ test('La emisión se deriva de la fecha original con zona horaria de Chile',()=>
 });
 
 test('La solicitud de demo guarda emisión al crearla',()=>{
- assert.match(frontend,/emitida_en:fechaIngresoChile\(dateNow\(\)\),vigencia_hasta:null/);
+ assert.match(frontend,/emitida_en:fechaIngresoChile\(createdAt\),analisis_vence_en:new Date\(Date\.parse\(createdAt\)\+30\*86400000\)\.toISOString\(\),cotizada_en:null,vencida_por:null/);
+ assert.match(frontend,/vigencia_hasta:null,creado_en:createdAt/);
  assert.equal(frontend,django,'GitHub Pages y Django deben compartir lógica');
 });
 
@@ -27,10 +28,11 @@ test('La intranet nunca presenta fecha de emisión editable',()=>{
  const beginning=frontend.indexOf('<div class="detail-section"><h4>Gestionar solicitud');
  const end=frontend.indexOf('\n  $(\'request-detail\')',beginning);
  const detail=frontend.slice(beginning,end);
- assert.match(detail,/Fecha de emisión \(automática\)/);
+ assert.match(detail,/Fecha de recepción \(automática\)/);
  assert.match(detail,/id="detail-issued"[^>]+disabled aria-describedby="detail-issued-help"/);
  assert.match(detail,/Se fija el día de recepción y no puede modificarse/);
- assert.match(detail,/id="detail-expiry"[^>]+\$\{canWrite\?'':'disabled'\}/);
+ assert.match(detail,/id="detail-expiry"[^>]+min="\$\{escapeHtml\(fechaHoyChile\(\)\)\}"[^>]+\$\{canWrite\?'':'disabled'\}/);
+ assert.match(detail,/no fijar fechas anteriores a hoy/);
 });
 
 test('Administrador y operador solo pueden editar vigencia y estados autorizados',()=>{
@@ -40,7 +42,8 @@ test('Administrador y operador solo pueden editar vigencia y estados autorizados
  assert.match(code,/\['administrador','operador'\]\.includes\(staffRole\)/);
  assert.match(code,/sb\.rpc\('change_request_expiry',\{request_id:id,new_expiry:expiry\}\)/);
  assert.match(code,/sb\.rpc\('change_request_status',\{request_id:id,new_status:status\}\)/);
- assert.match(code,/if\(expiry&&expiry<issued\)/);
+ assert.match(code,/if\(expiryChanged&&expiry&&expiry<fechaHoyChile\(\)\)/);
+ assert.match(code,/if\(expiryChanged&&expiry&&expiry<issued\)/);
  assert.doesNotMatch(code,/(?:\.update\(\{|\bitem\.)emitida_en/);
  assert.match(code,/if\(expiryChanged\)item\.vigencia_hasta=expiry/);
 });
