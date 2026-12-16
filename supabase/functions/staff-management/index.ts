@@ -47,7 +47,7 @@ Deno.serve(async(req:Request)=>{
     return json({error:'Ingresa un RUT chileno válido, con dígito verificador.'},422,cors);
    const {data:existing}=await sup.from('administrador').select('id').eq('correo',correo).maybeSingle();
    if(existing)return json({error:'Este correo ya tiene una cuenta de personal.'},409,cors);
-   const {data:rutAvailable,error:rutCheckError}=await scoped.rpc('sefel_rut_disponible',{p_rut:rut});
+   const {data:rutAvailable,error:rutCheckError}=await sup.rpc('sefel_rut_disponible',{p_rut:rut,p_actor:user.id});
    if(rutCheckError?.code==='55000')
     return json({error:'Antes de invitar, completa el RUT de las cuentas activas que aparecen pendientes en el directorio.'},409,cors);
    if(rutCheckError)throw rutCheckError;
@@ -82,7 +82,7 @@ Deno.serve(async(req:Request)=>{
    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
       ||!['personal','cliente'].includes(kind)||!rut)
     return json({error:'Cuenta o RUT inválido. Revisa el dato e inténtalo nuevamente.'},422,cors);
-   const {error}=await scoped.rpc('sefel_asignar_rut_cuenta',{p_user_id:id,p_rut:rut});
+   const {error}=await sup.rpc('sefel_asignar_rut_cuenta',{p_user_id:id,p_rut:rut,p_actor:user.id});
    if(error){
     const code=error.code;
     const status=code==='42501'?403:code==='23505'?409:code==='55000'?409:code==='22023'?422:503;
