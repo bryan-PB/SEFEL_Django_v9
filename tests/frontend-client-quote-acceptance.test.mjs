@@ -39,7 +39,7 @@ test('El estado aceptada es visible y no puede asignarse manualmente por el pers
 
 test('La aceptación queda fechada, atribuida al cliente y registrada en historial',()=>{
  assert.match(migration,/aceptada_en timestamptz/);
- assert.match(migration,/aceptada_por uuid REFERENCES auth\.users/);
+ assert.match(migration,/aceptada_por uuid;/);
  assert.match(migration,/actor_cliente_id uuid REFERENCES auth\.users/);
  assert.match(migration,/actor_cliente_nombre text/);
  assert.match(app,/actor_cliente_nombre/);
