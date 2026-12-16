@@ -92,8 +92,9 @@ test('La cola prioriza urgentes y después vencidas, normales y flexibles',()=>{
  assert.equal(rank({estado:'vencida'}),1);
  assert.equal(rank({estado:'en_evaluacion',prioridad:'normal'}),2);
  assert.equal(rank({estado:'nueva',prioridad:'flexible'}),3);
- assert.equal(rank({estado:'cotizada'}),4);
- assert.equal(rank({estado:'cerrada'}),5);
+ assert.equal(rank({estado:'aceptada'}),4);
+ assert.equal(rank({estado:'cotizada'}),5);
+ assert.equal(rank({estado:'cerrada'}),6);
  assert.match(frontend,/requestQueueRank\(a\)-requestQueueRank\(b\)\|\|requestDeadlineTimestamp\(a\)-requestDeadlineTimestamp\(b\)/);
 });
 

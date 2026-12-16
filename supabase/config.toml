@@ -11,3 +11,6 @@ verify_jwt = false
 
 [functions.quote-email-challenge]
 verify_jwt = false
+
+[functions.client-request-access]
+verify_jwt = true

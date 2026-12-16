@@ -55,6 +55,7 @@ function harness({staff=null,client=null,authUser=true}={}){
   updateHeaderAccount(){events.push('header')},
   setRoleControls(){events.push('controls')},
   refreshDashboard:async()=>{events.push('dashboard')},
+  refreshClientRequests:async()=>{events.push('client-requests')},
   fetchStaff:async()=>{events.push('stafflist')},
   loadClientProfile:async()=>{events.push('own-client-profile');return client}
  };
