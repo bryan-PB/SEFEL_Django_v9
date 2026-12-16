@@ -106,7 +106,7 @@ BEGIN
        AND (
          NEW.estado = 'cotizada'
          OR (
-           OLD.estado IN ('cotizada', 'vencida')
+           OLD.estado IN ('cotizada', 'vencida', 'cerrada')
            AND NEW.estado IN ('nueva', 'en_evaluacion')
          )
        )
