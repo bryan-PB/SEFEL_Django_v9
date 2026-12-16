@@ -1363,7 +1363,7 @@
   if(seq!==registeredClientsLoadId||!logged||staffRole!=='administrador')return;
   if(error){
    feedback.textContent='No se pudieron consultar los clientes registrados: '+error.message;
-   body.innerHTML='<tr><td colspan="5">No se pudo cargar la lista.</td></tr>';
+   body.innerHTML='<tr><td colspan="6">No se pudo cargar la lista.</td></tr>';
    return;
   }
   const records=Array.isArray(data)?data:[];
