@@ -34,6 +34,19 @@ test('Se conservan nombres reales con espacios, tildes y apóstrofes',()=>{
  }
 });
 
+test('El registro solicita un RUT personal, valida su dígito y lo envía a Supabase',()=>{
+ assert.match(read('frontend_estatico/index.html'),/id="client-register-rut"/);
+ assert.match(read('core/templates/core/index.html'),/id="client-register-rut"/);
+ assert.match(app,/else if\(kind==='rut'\)error=rutOk\(value\)/);
+ assert.match(app,/rut_persona:rut/);
+ const start=app.indexOf(' function rutOk(');
+ const end=app.indexOf(' function validateClient(',start);
+ assert.ok(start>=0&&end>start);
+ const {rutOk}=runInNewContext(app.slice(start,end)+';({rutOk})',{});
+ assert.equal(rutOk('12.345.678-5'),true);
+ assert.equal(rutOk('12.345.678-9'),false);
+});
+
 test('El correo mantiene validación de formato independiente de sugerencias del navegador',()=>{
  assert.equal(V.email('cliente@empresa.cl'),null);
  assert.equal(V.email('nombre.apellido+cotizacion@gmail.com'),null);
