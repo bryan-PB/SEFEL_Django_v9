@@ -424,3 +424,10 @@ nav .nav-cta{font-size:.81rem;padding-left:12px;padding-right:12px}
 
 .staff-directory-search{justify-content:flex-start;margin:16px 0 8px}.staff-directory-search input{max-width:none;min-width:0;flex:1 1 180px}.staff-directory-item>div:first-child{min-width:0;overflow-wrap:anywhere}.staff-directory-item .button-row{flex-shrink:0;flex-wrap:wrap}
 @media(max-width:600px){.staff-directory-item{align-items:flex-start;flex-wrap:wrap}.staff-directory-item .button-row{width:100%}.staff-directory-item .button-row .btn{flex:1 1 auto}}
+
+/* Protección de identidad: completar RUT de cuentas heredadas sin exponerlo en el directorio. */
+.identity-rut-form{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:190px;max-width:100%}
+.identity-rut-form input{width:145px;max-width:100%;padding:8px 9px;border:1px solid var(--border);border-radius:8px;background:var(--panel);color:var(--text)}
+.identity-rut-form .identity-rut-feedback{flex-basis:100%;margin:0}
+.identity-rut-ok{white-space:nowrap;font-weight:700}
+@media(max-width:600px){.identity-rut-form{width:100%}.identity-rut-form input{flex:1 1 130px}.identity-rut-form button{flex:0 0 auto}}
