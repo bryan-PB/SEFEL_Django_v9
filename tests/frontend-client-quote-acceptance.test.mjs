@@ -35,7 +35,7 @@ test('El estado aceptada es visible y no puede asignarse manualmente por el pers
  assert.match(app,/k==='aceptada'&&r\.estado!=='aceptada'\?'disabled':''/);
  assert.match(migration,/CHECK \(estado IN \('nueva', 'en_evaluacion', 'cotizada', 'aceptada', 'cerrada', 'vencida'\)\)/);
  assert.match(migration,/La aceptación debe provenir de la cuenta del cliente vinculada/);
- assert.match(migration,/REVOKE ALL ON FUNCTION public\\.sefel_validar_aceptacion_solicitud\\(\\)\\s+FROM PUBLIC, anon, authenticated, service_role/);
+ assert.match(migration,/REVOKE ALL ON FUNCTION public\.sefel_validar_aceptacion_solicitud\(\)\s+FROM PUBLIC, anon, authenticated, service_role/);
 });
 
 test('La aceptación queda fechada, atribuida al cliente y registrada en historial',()=>{
