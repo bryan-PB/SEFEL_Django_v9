@@ -15,7 +15,7 @@ function fixture(role='administrador'){
  return {load,context,calls,$};
 }
 test('Personal: diez por página, búsqueda en servidor, siguiente y anterior',async()=>{
- const f=fixture();await f.load();assert.equal(f.calls[0].name,'list_staff_management_v3');assert.equal(f.calls[0].args.p_limit,11);assert.equal(f.context.staffRecords.length,10);assert.equal(f.$('staff-next').disabled,false);
+ const f=fixture();await f.load();assert.equal(f.calls[0].name,'list_staff_management_v4');assert.equal(f.calls[0].args.p_limit,11);assert.equal(f.context.staffRecords.length,10);assert.equal(f.$('staff-next').disabled,false);
  f.context.staffPage=2;await f.load();assert.equal(f.calls[1].args.p_offset,20);assert.equal(f.context.staffRecords.length,7);assert.equal(f.$('staff-next').disabled,true);assert.match(f.$('staff-page-label').textContent,/21–27/);
  f.context.staffSearch='operador 12';f.context.staffPage=0;await f.load();assert.equal(f.calls[2].args.p_search,'operador 12');assert.equal(f.context.staffRecords.length,1);
 });
