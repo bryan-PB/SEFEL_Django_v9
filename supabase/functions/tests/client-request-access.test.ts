@@ -103,7 +103,7 @@ Deno.test('Vinculación OTP: confirmación exitosa consume la RPC autenticada',a
 
 Deno.test('Correo de vinculación: solo admite seis dígitos y explica la caducidad',()=>{
  const mail=renderClientRequestAccessCode('123456',15);
- equal(mail.subject.includes('vincular tu solicitud'),true);
+ equal(mail.subject.includes('vincular SEF-000015'),true);
  equal(mail.text.includes('123456'),true);
  equal(mail.text.includes('10 minutos'),true);
  let rejected=false;try{renderClientRequestAccessCode('12x456');}catch{rejected=true;}
