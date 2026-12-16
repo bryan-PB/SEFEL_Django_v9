@@ -31,7 +31,7 @@ test('La intranet nunca presenta fecha de emisión editable',()=>{
  assert.match(detail,/Fecha de recepción \(automática\)/);
  assert.match(detail,/id="detail-issued"[^>]+disabled aria-describedby="detail-issued-help"/);
  assert.match(detail,/Se fija al recibir la solicitud y no puede modificarse/);
- assert.match(detail,/id="detail-expiry"[^>]+min="\$\{escapeHtml\(fechaHoyChile\(\)\)\}"[^>]+\$\{canWrite\?'':'disabled'\}/);
+ assert.match(detail,/id="detail-expiry"[^>]+min="\$\{escapeHtml\(fechaHoyChile\(\)\)\}"[^>]+\$\{canEditExpiry\?'':'disabled'\}/);
  assert.match(detail,/no fijar fechas anteriores a hoy/);
 });
 
