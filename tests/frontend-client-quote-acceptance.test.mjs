@@ -8,7 +8,7 @@ const app=read('frontend_estatico/app.js');
 const html=read('frontend_estatico/index.html');
 const djangoHtml=read('core/templates/core/index.html');
 const css=read('frontend_estatico/styles.css');
-const migration=read('supabase/migrations/20261216213000_sefel_client_quote_acceptance.sql');
+const migration=read('supabase/migrations/20261216213605_sefel_client_quote_acceptance.sql');
 const edge=read('supabase/functions/client-request-access/handler.ts');
 const config=read('supabase/config.toml');
 
