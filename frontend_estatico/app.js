@@ -1019,7 +1019,7 @@
   if(!logged||staffRole==='cliente')return;
   const currentEpoch=staffAccessEpoch;
   const r=requests.find(x=>x.id===id);if(!r)return;selectedRequest=id;
-  const canWrite=['administrador','operador'].includes(staffRole),canDates=staffRole==='administrador';const canDeleteRequest=canDates;let attachments=[],history=[];
+  const canWrite=['administrador','operador'].includes(staffRole),canDates=staffRole==='administrador',canEditExpiry=canWrite&&r.estado==='cotizada';const canDeleteRequest=canDates;let attachments=[],history=[];
   if(demo){attachments=r.archivos||[];history=r.historial||[];}
   else{
    const [a,h]=await Promise.all([
@@ -1036,7 +1036,7 @@
    <div class="detail-section"><h4>Plazos automáticos</h4><p>${r.cotizada_en?`Cotización enviada el ${fdate(r.cotizada_en)}. Vigencia hasta ${fdateOnly(r.vigencia_hasta)}.`:`Plazo de análisis: vence el ${fdate(r.analisis_vence_en)}.`}</p>${r.estado==='vencida'?`<p><strong>Motivo:</strong> ${r.vencida_por==='cotizacion'?'La cotización superó su vigencia.':'No se completó el análisis dentro de 30 días.'}</p>`:''}<p class="field-help">SEFEL revisa ambos plazos automáticamente cada 15 minutos.</p></div>
    <div class="detail-section"><h4>Descripción</h4><p>${escapeHtml(r.descripcion)}</p></div>
    <div class="detail-section"><h4>Adjuntos (${attachments.length})</h4>${attachments.map((a,index)=>`<div class="folder-document"><span>📎 ${escapeHtml(a.nombre_original||'Documento')}</span>${demo?'<span class="muted">Archivo de demostración</span>':`<button type="button" class="btn btn-secondary small" data-download-attachment="${index}">Descargar</button>`}</div>`).join('')||'<p class="muted">Sin adjuntos.</p>'}</div>
-   <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''} ${k==='vencida'&&r.estado!=='vencida'?'disabled':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha de recepción (automática)</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||fechaIngresoChile(r.creado_en))}" disabled aria-describedby="detail-issued-help"><span id="detail-issued-help" class="field-help">Se fija al recibir la solicitud y no puede modificarse.</span></div><div class="field"><label for="detail-expiry">Vigencia de cotización</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" min="${escapeHtml(fechaHoyChile())}" ${canWrite?'':'disabled'}><span class="field-help">Al marcar la solicitud como Cotizada se inicia una vigencia predeterminada de 30 días. Puedes ajustarla, pero no fijar fechas anteriores a hoy.</span></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteRequest?'<button id="detail-delete-request" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar solicitud</button>':''}</div>
+   <div class="detail-section"><h4>Gestionar solicitud</h4><div class="field-grid narrow"><div class="field"><label for="detail-status">Estado</label><select id="detail-status" ${canWrite?'':'disabled'}>${Object.keys(stateLabels).map(k=>`<option value="${k}" ${r.estado===k?'selected':''} ${k==='vencida'&&r.estado!=='vencida'?'disabled':''}>${stateLabels[k]}</option>`).join('')}</select></div><div class="field"><label for="detail-issued">Fecha de recepción (automática)</label><input id="detail-issued" type="date" value="${escapeHtml(r.emitida_en||fechaIngresoChile(r.creado_en))}" disabled aria-describedby="detail-issued-help"><span id="detail-issued-help" class="field-help">Se fija al recibir la solicitud y no puede modificarse.</span></div><div class="field"><label for="detail-expiry">Vigencia de cotización</label><input id="detail-expiry" type="date" value="${escapeHtml(r.vigencia_hasta||'')}" min="${escapeHtml(fechaHoyChile())}" ${canEditExpiry?'':'disabled'}><span class="field-help">Se establece automáticamente por 30 días al marcar la solicitud como Cotizada. Después puedes ajustarla, pero no fijar fechas anteriores a hoy.</span></div></div>${canWrite?'<button id="detail-save" type="button" class="btn btn-primary">Guardar cambios</button>':'<p class="muted">Tu perfil solo puede consultar.</p>'}${canDeleteRequest?'<button id="detail-delete-request" type="button" class="btn btn-secondary" style="margin-left:12px">Eliminar solicitud</button>':''}</div>
    <div class="detail-section"><h4>Historial de estados</h4>${history.map(h=>`<p>${fdate(h.cambiado_en)} · ${escapeHtml(stateLabels[h.estado_anterior]||h.estado_anterior)} → <strong>${escapeHtml(stateLabels[h.estado_nuevo]||h.estado_nuevo)}</strong></p>`).join('')||'<p class="muted">Todavía no hay cambios.</p>'}</div>`;
   $('request-detail').innerHTML=html;$('request-detail').hidden=false;
   if(!demo){
@@ -1075,6 +1075,8 @@
   const issued=r.emitida_en||fechaIngresoChile(r.creado_en);
   const expiry=$('detail-expiry').value||null;
   const expiryChanged=expiry!==(r.vigencia_hasta||null);
+  if(expiryChanged&&status!=='cotizada'){message('La vigencia solo se puede ajustar cuando la solicitud está Cotizada. Guarda primero el estado Cotizada.');return;}
+  if(expiryChanged&&status==='cotizada'&&!expiry){message('Una cotización enviada debe conservar una fecha de vencimiento.');return;}
   if(expiryChanged&&expiry&&expiry<fechaHoyChile()){message('No puedes establecer una fecha de vencimiento anterior a hoy.');return;}
   if(expiryChanged&&expiry&&expiry<issued){message('El vencimiento no puede ser anterior a la fecha de recepción.');return;}
   if(!expiryChanged&&status===r.estado){message('No hay cambios para guardar.','success');return;}
@@ -1092,7 +1094,7 @@
       item.vencida_por='analisis';
      }else if(status==='cotizada'){
       item.cotizada_en=dateNow();
-      if(!item.vigencia_hasta||item.vigencia_hasta<fechaHoyChile())item.vigencia_hasta=sumarDiasFecha(fechaHoyChile(),30);
+      item.vigencia_hasta=sumarDiasFecha(fechaHoyChile(),30);
       item.vencida_por=null;
      }else if(status==='vencida'){
       item.vencida_por=previous==='cotizada'?'cotizacion':'analisis';
