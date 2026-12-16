@@ -57,8 +57,11 @@ test('Vencida distingue si caducó el análisis interno o la cotización',()=>{
  assert.match(migration,/vencida_por IN \('analisis', 'cotizacion'\)/);
  assert.match(migration,/NEW\.vencida_por := 'analisis'/);
  assert.match(migration,/NEW\.vencida_por := 'cotizacion'/);
+ assert.match(migration,/OLD\.estado IN \('nueva', 'en_evaluacion'\)\s+AND now\(\) >= OLD\.analisis_vence_en/);
  assert.match(frontend,/Venció \$\{label\.toLowerCase\(\)\}/);
  assert.match(frontend,/r\.vencida_por==='cotizacion'/);
+ assert.match(frontend,/analysisAlreadyExpired=status==='cotizada'/);
+ assert.match(frontend,/El plazo interno de 30 días ya había vencido/);
 });
 
 test('La base de datos rechaza fechas de vencimiento anteriores a hoy',()=>{
