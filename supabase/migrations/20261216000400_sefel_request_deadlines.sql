@@ -105,9 +105,7 @@ BEGIN
 
     IF NEW.estado = 'cotizada' THEN
       NEW.cotizada_en := COALESCE(NEW.cotizada_en, now());
-      IF NEW.vigencia_hasta IS NULL OR NEW.vigencia_hasta < v_hoy_chile THEN
-        NEW.vigencia_hasta := v_hoy_chile + 30;
-      END IF;
+      NEW.vigencia_hasta := v_hoy_chile + 30;
     END IF;
 
     RETURN NEW;
