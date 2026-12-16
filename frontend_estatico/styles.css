@@ -431,3 +431,39 @@ nav .nav-cta{font-size:.81rem;padding-left:12px;padding-right:12px}
 .identity-rut-form .identity-rut-feedback{flex-basis:100%;margin:0}
 .identity-rut-ok{white-space:nowrap;font-weight:700}
 @media(max-width:600px){.identity-rut-form{width:100%}.identity-rut-form input{flex:1 1 130px}.identity-rut-form button{flex:0 0 auto}}
+
+
+/* Portal de cliente: seguimiento y aceptación segura de cotizaciones. */
+.client-requests-section{margin-top:30px;padding-top:24px;border-top:1px solid var(--border)}
+.client-request-section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:12px}
+.client-request-section-head h3{margin:0 0 5px}
+.client-request-section-head p{margin:0}
+.client-request-list{display:grid;gap:14px}
+.client-request-card{min-width:0;border:1px solid var(--border);border-radius:12px;padding:17px;background:var(--panel)}
+.client-request-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.client-request-head>div{display:grid;gap:4px;min-width:0}
+.client-request-head strong{font-size:1.04rem;color:var(--text)}
+.client-request-date{font-size:.82rem;color:var(--muted)}
+.client-request-service{margin:13px 0 6px;color:var(--text)}
+.client-request-description{margin:0;color:var(--muted);overflow-wrap:anywhere}
+.client-request-note{margin:13px 0 0;padding:10px 12px;border-radius:8px;background:var(--bg);color:var(--text);font-size:.9rem}
+.client-request-note.success{background:#e9f5ed;color:#17633b}
+.client-request-quote{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:15px;padding-top:13px;border-top:1px solid var(--border)}
+.client-request-quote p{margin:0;color:var(--text);font-size:.91rem}
+.client-request-link-panel{margin-top:22px;padding:18px;border:1px solid var(--border);border-radius:12px;background:var(--bg)}
+.client-request-link-panel h4{margin:0 0 7px}
+.client-request-link-panel>p{margin:0 0 12px}
+.client-request-link-form{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.client-request-link-form .field{flex:1 1 210px;margin:0}
+.client-request-link-form input{width:100%}
+.client-request-code-panel{margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}
+.client-request-code-panel>p{margin:0 0 12px}
+#client-request-link-feedback{display:block;min-height:1.2em;margin:10px 0 0}
+@media(max-width:600px){
+ .client-request-section-head{align-items:flex-start}
+ .client-request-quote{align-items:stretch;flex-direction:column}
+ .client-request-quote .btn{width:100%}
+ .client-request-link-form{align-items:stretch;flex-direction:column}
+ .client-request-link-form .field,.client-request-link-form .btn{width:100%}
+ .client-request-head{align-items:flex-start}
+}
