@@ -72,7 +72,7 @@ export function createClientRequestAccessHandler(deps:{
   }catch{return json({error:'Solicitud mal formada.'},400,cors);}
 
   const secret=env('EMAIL_OTP_HASH_SECRET');
-  if(env('ENABLE_QUOTE_EMAIL_OTP')!=='true'||!checkEmailOtpSecret(secret))
+  if(env('ENABLE_QUOTE_EMAIL_OTP')!=='true'||env('ENABLE_QUOTE_RECEIPTS')!=='true'||!checkEmailOtpSecret(secret))
    return json({error:'La verificación por correo aún no está habilitada.'},503,cors);
 
   if(body.action==='start'){
