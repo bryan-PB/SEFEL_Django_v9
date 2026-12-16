@@ -561,6 +561,7 @@
  // Validación de registro en línea; no confundir foco del navegador con datos aceptados.
  const clientRegisterFields={
   nombre:['client-register-name','client-register-name-error'],
+  rut:['client-register-rut','client-register-rut-error'],
   correo:['client-register-email','client-register-email-error'],
   contrasena:['client-register-password','client-register-password-error'],
   confirmacion:['client-register-confirm','client-register-confirm-error']
@@ -569,6 +570,7 @@
   const ids=clientRegisterFields[kind],field=$(ids[0]),value=field.value;
   let error=null;
   if(kind==='nombre')error=V.clientName(value);
+  else if(kind==='rut')error=rutOk(value)?null:'Ingresa un RUT chileno válido, con dígito verificador.';
   else if(kind==='correo')error=V.email(value);
   else if(kind==='contrasena')error=value.length<12?'Escribe una contraseña de al menos 12 caracteres.':null;
   else if(kind==='confirmacion')error=!value?'Confirma tu nueva contraseña.':value!==$('client-register-password').value?'Las contraseñas no coinciden.':null;
@@ -593,6 +595,7 @@
   event.preventDefault();
   if(demo||!sb)return;
   const feedback=$('client-register-feedback'),name=V.t($('client-register-name').value),
+   rut=V.t($('client-register-rut').value),
    email=V.t($('client-register-email').value).toLowerCase(),
    password=$('client-register-password').value,confirmation=$('client-register-confirm').value;
   const issues=Object.fromEntries(Object.keys(clientRegisterFields).map(kind=>[kind,validateClientRegisterField(kind)]));
@@ -607,9 +610,11 @@
   try{
    const {data:result,error}=await sb.auth.signUp({
     email,password,options:{emailRedirectTo:location.origin+location.pathname,
-     data:{nombre_cliente:name,registro_cliente:true}}
+     data:{nombre_cliente:name,registro_cliente:true,rut_persona:rut,sefel_tipo_cuenta:'cliente'}}
    });
    if(error)throw error;
+   if(Array.isArray(result?.user?.identities)&&result.user.identities.length===0)
+    throw new Error('Este correo ya está asociado a una cuenta SEFEL. Inicia sesión o recupera tu contraseña.');
    signupOpen=false;$('client-register-form').reset();clearClientRegisterErrors();
    $('login-email').value=email;
    $('client-register-block').hidden=true;$('login-block').hidden=false;
@@ -619,7 +624,12 @@
    $('login-registration-feedback').textContent=registeredNotice;
    showToast(registeredNotice,result?.session?'success':'info');
    if(result?.session)await displayAuth();
-  }catch(error){feedback.textContent='No fue posible completar el registro. '+formatError(error);}
+  }catch(error){
+   const detail=String(error?.message||'').toLowerCase();
+   feedback.textContent=/already registered|email_exists|correo ya está asociado|identidad_persona|database error saving new user|23505/.test(detail)
+    ?'No se pudo crear la cuenta. El correo o el RUT puede estar asociado a otra cuenta, o el administrador debe completar primero el RUT de las cuentas activas anteriores.'
+    :'No fue posible completar el registro. '+formatError(error);
+  }
   finally{button.disabled=false;}
  }
  function initSupabase(){
@@ -1332,31 +1342,39 @@
   feedback.textContent='Buscando cuentas de clientes…';
   const pageSize=50;
   const params={p_search:registeredClientsSearch,p_limit:pageSize+1,p_offset:registeredClientsPage*pageSize};
-  let {data,error}=await sb.rpc('list_registered_clients_v3',params);
-  const managementReady=!error;
-  if(error?.code==='PGRST202')({data,error}=await sb.rpc('list_registered_clients_v2',params));
+  let {data,error}=await sb.rpc('list_registered_clients_v4',params);
+  let managementReady=!error;
+  if(error?.code==='PGRST202'){
+   ({data,error}=await sb.rpc('list_registered_clients_v3',params));
+   managementReady=!error;
+  }
+  if(error?.code==='PGRST202'){
+   ({data,error}=await sb.rpc('list_registered_clients_v2',params));
+   managementReady=!error;
+  }
   let hasConfirmationStatus=!error;
   let legacyDirectory=false;
   if(error?.code==='PGRST202'){
    ({data,error}=await sb.rpc('list_registered_clients',params));
+   managementReady=false;
    hasConfirmationStatus=false;
    legacyDirectory=true;
   }
   if(seq!==registeredClientsLoadId||!logged||staffRole!=='administrador')return;
   if(error){
    feedback.textContent='No se pudieron consultar los clientes registrados: '+error.message;
-   body.innerHTML='<tr><td colspan="5">No se pudo cargar la lista.</td></tr>';
+   body.innerHTML='<tr><td colspan="6">No se pudo cargar la lista.</td></tr>';
    return;
   }
   const records=Array.isArray(data)?data:[];
   const visible=records.slice(0,pageSize);
   const hasMore=records.length>pageSize;
   body.innerHTML=visible.map(record=>
-   `<tr><td>${escapeHtml(record.nombre||'—')}</td><td>${escapeHtml(record.correo||'—')}</td><td>${escapeHtml(fdate(record.registrado_en))}</td><td>${hasConfirmationStatus?(record.confirmado?'Confirmada':'Pendiente de confirmación'):'No disponible'} ${managementReady?' · '+accountState(record):''}</td><td>${managementReady?accountButtons(record,'cliente'):'No disponible'}</td></tr>`
+   `<tr><td>${escapeHtml(record.nombre||'—')}</td><td>${escapeHtml(record.correo||'—')}</td><td>${escapeHtml(fdate(record.registrado_en))}</td><td>${hasConfirmationStatus?(record.confirmado?'Confirmada':'Pendiente de confirmación'):'No disponible'} ${managementReady?' · '+accountState(record):''}</td><td>${managementReady?identityRutEditor(record,'cliente'):'No disponible'}</td><td>${managementReady?accountButtons(record,'cliente'):'No disponible'}</td></tr>`
   ).join('')||(legacyDirectory
-   ?'<tr><td colspan="5">El listado antiguo no muestra las cuentas pendientes de confirmar. Habilita el directorio completo para verlas.</td></tr>'
-   :'<tr><td colspan="5">No hay cuentas de clientes registradas que coincidan con la búsqueda.</td></tr>');
-  if(managementReady)bindAccountButtons(body,visible,'cliente');
+   ?'<tr><td colspan="6">El listado antiguo no muestra las cuentas pendientes de confirmar. Habilita el directorio completo para verlas.</td></tr>'
+   :'<tr><td colspan="6">No hay cuentas de clientes registradas que coincidan con la búsqueda.</td></tr>');
+  if(managementReady){bindAccountButtons(body,visible,'cliente');bindIdentityRutForms(body);}
   prev.disabled=registeredClientsPage===0;
   next.disabled=!hasMore;
   $('registered-clients-page-label').textContent=visible.length
@@ -1369,6 +1387,28 @@
 
  function accountState(record){
   return record.revision?'Revisión pendiente':record.activo?'Activa':'Inactiva';
+ }
+ function identityRutEditor(record,kind){
+  if(record.rut_registrado===true)return '<span class="field-help identity-rut-ok">RUT registrado</span>';
+  if(!record.id||record.revision)return '<span class="field-help">RUT pendiente de revisión</span>';
+  return '<form class="identity-rut-form" data-identity-rut-form data-identity-id="'+escapeHtml(record.id)+'" data-identity-kind="'+kind+'"><input type="text" inputmode="text" autocomplete="off" maxlength="12" placeholder="12.345.678-5" aria-label="RUT personal de '+escapeHtml(record.nombre||'la cuenta')+'" required><button type="submit" class="btn btn-secondary small">Guardar RUT</button><span class="field-help identity-rut-feedback" role="status"></span></form>';
+ }
+ function bindIdentityRutForms(root){
+  root.querySelectorAll('[data-identity-rut-form]').forEach(form=>form.addEventListener('submit',async event=>{
+   event.preventDefault();
+   if(demo||!logged||staffRole!=='administrador')return;
+   const input=form.querySelector('input'),note=form.querySelector('.identity-rut-feedback'),button=form.querySelector('button');
+   const rut=V.t(input.value);
+   if(!rutOk(rut)){note.textContent='Ingresa un RUT chileno válido, con dígito verificador.';input.focus();return;}
+   button.disabled=true;note.textContent='Guardando RUT de forma privada…';
+   try{
+    const result=await invokeFunction('staff-management',{action:'assign_rut',id:form.dataset.identityId,kind:form.dataset.identityKind,rut});
+    if(form.dataset.identityKind==='personal')await fetchStaff();else await fetchRegisteredClients();
+    const feedback=$(form.dataset.identityKind==='personal'?'staff-feedback':'registered-clients-feedback');
+    feedback.textContent=result.mensaje||'RUT registrado correctamente.';
+   }catch(error){note.textContent=formatError(error);}
+   finally{button.disabled=false;}
+  }));
  }
  function accountButtons(record,kind){
   if(record.revision)return '<span class="field-help">Requiere revisión</span>';
@@ -1419,22 +1459,25 @@
   feedback.textContent='Buscando personal autorizado…';
   const params={p_search:staffSearch,p_limit:pageSize+1,p_offset:staffPage*pageSize};
   let result;
-  try{result=await sb.rpc('list_staff_management_v3',params);}
-  catch{result={error:{message:'Comprueba tu conexión.'}};}
+  try{
+   result=await sb.rpc('list_staff_management_v4',params);
+   if(result.error?.code==='PGRST202')result=await sb.rpc('list_staff_management_v3',params);
+  }catch{result={error:{message:'Comprueba tu conexión.'}};}
   if(seq!==staffLoadId||currentEpoch!==staffAccessEpoch||!logged||staffRole!=='administrador')return;
   if(result.error){feedback.textContent='No se pudo consultar el personal autorizado. '+(result.error.code==='PGRST202'?'El directorio paginado aún no está instalado.':result.error.message||'Intenta actualizar.');return;}
   const records=Array.isArray(result.data)?result.data:[];
   if(!records.length&&staffPage>0){staffPage=0;return fetchStaff();}
   staffRecords=records.slice(0,pageSize);
-  root.innerHTML=staffRecords.map(user=>'<div class="service-manager-item staff-directory-item"><div><strong>'+escapeHtml(user.nombre)+'</strong><small>'+escapeHtml(user.correo)+' · '+escapeHtml(user.rol)+' · '+accountState(user)+'</small></div>'+accountButtons(user,'operador')+'</div>').join('')||'<p class="muted">No se encontró personal con ese nombre o correo.</p>';
+  root.innerHTML=staffRecords.map(user=>'<div class="service-manager-item staff-directory-item"><div><strong>'+escapeHtml(user.nombre)+'</strong><small>'+escapeHtml(user.correo)+' · '+escapeHtml(user.rol)+' · '+accountState(user)+'</small></div>'+identityRutEditor(user,'personal')+accountButtons(user,'operador')+'</div>').join('')||'<p class="muted">No se encontró personal con ese nombre o correo.</p>';
   bindAccountButtons(root,staffRecords,'operador');
+  bindIdentityRutForms(root);
   prev.disabled=staffPage===0;next.disabled=records.length<=pageSize;
   label.textContent=staffRecords.length?'Mostrando '+(staffPage*pageSize+1)+'–'+(staffPage*pageSize+staffRecords.length):'Sin resultados';
   feedback.textContent='Personal autorizado · máximo 10 cuentas por página.';
  }
  function validateStaffField(field){
-  const input=$(field==='nombre'?'staff-name':'staff-email');
-  const error=field==='nombre'?V.name(input.value):V.email(input.value);
+  const input=$(field==='nombre'?'staff-name':field==='correo'?'staff-email':'staff-rut');
+  const error=field==='nombre'?V.name(input.value):field==='correo'?V.email(input.value):rutOk(input.value)?null:'Ingresa un RUT chileno válido, con dígito verificador.';
   input.setAttribute('aria-invalid',String(Boolean(error)));
   const target=document.querySelector(`[data-staff-error="${field}"]`);
   if(target)target.textContent=error||'';
@@ -1446,21 +1489,23 @@
   // La validación del navegador informa por campo; la función de Supabase comprueba de nuevo.
   const nameError=validateStaffField('nombre');
   const emailError=validateStaffField('correo');
-  if(nameError||emailError){
+  const rutError=validateStaffField('rut');
+  if(nameError||emailError||rutError){
    $('staff-feedback').textContent='Revisa los campos marcados antes de enviar la invitación.';
-   $(nameError?'staff-name':'staff-email').focus();
+   $(nameError?'staff-name':emailError?'staff-email':'staff-rut').focus();
    return;
   }
   const button=$('staff-invite-submit');button.disabled=true;
   $('staff-feedback').textContent='';
   try{
    const result=await invokeFunction('staff-management',{
-    action:'invite',nombre:V.t($('staff-name').value),correo:V.t($('staff-email').value).toLowerCase()
+    action:'invite',nombre:V.t($('staff-name').value),correo:V.t($('staff-email').value).toLowerCase(),rut:V.t($('staff-rut').value)
    });
    $('staff-feedback').textContent=result.mensaje||'Invitación enviada.';
    $('staff-invite-form').reset();
    $('staff-name').removeAttribute('aria-invalid');
    $('staff-email').removeAttribute('aria-invalid');
+   $('staff-rut').removeAttribute('aria-invalid');
    await fetchStaff();
   }catch(e){
    const detail=formatError(e);
@@ -1714,6 +1759,7 @@
    field.addEventListener('input',()=>{
     const shouldRecheck=field.getAttribute('aria-invalid')==='true'
      ||(kind==='nombre'&&V.t(field.value).length>=5)
+     ||(kind==='rut'&&V.t(field.value).length>=9)
      ||(kind==='contrasena'&&field.value.length>0)
      ||(kind==='confirmacion'&&field.value.length>0);
     if(shouldRecheck)validateClientRegisterField(kind);
@@ -1731,7 +1777,7 @@
   $('demo-login').addEventListener('click',()=>{logged=true;staffRole=$('demo-role-select').value;displayAuth().catch(e=>message(formatError(e)));});
   for(const id of ['logout','client-logout'])$(id).addEventListener('click',async()=>{const approved=await showSefelDialog({title:'¿Cerrar sesión?',message:'Vas a salir de tu cuenta SEFEL. Para volver a ingresar necesitarás tu correo y contraseña.',actionLabel:'Cerrar sesión',kind:'info'});if(!approved)return;try{await signOut();await showSefelDialog({title:'Sesión cerrada',message:'Tu sesión en SEFEL se cerró correctamente.',actionLabel:'Aceptar',kind:'success',notice:true});}catch(e){message(formatError(e));}});
   $('staff-invite-form').addEventListener('submit',inviteStaff);
-  for(const [id,field] of [['staff-name','nombre'],['staff-email','correo']]){
+  for(const [id,field] of [['staff-name','nombre'],['staff-email','correo'],['staff-rut','rut']]){
    $(id).addEventListener('blur',()=>validateStaffField(field));
    $(id).addEventListener('input',()=>{
     if($(id).getAttribute('aria-invalid')==='true')validateStaffField(field);
