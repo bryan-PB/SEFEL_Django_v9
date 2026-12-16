@@ -41,6 +41,7 @@ test('Cada solicitud nueva recibe un plazo interno de 30 días desde su creació
 test('Al marcar Cotizada se registra el envío y se asignan 30 días de vigencia',()=>{
  assert.match(migration,/NEW\.cotizada_en := now\(\)/);
  assert.match(migration,/NEW\.vigencia_hasta := v_hoy_chile \+ 30/);
+ assert.match(migration,/OLD\.estado IN \('cotizada', 'vencida', 'cerrada'\)\s+AND NEW\.estado IN \('nueva', 'en_evaluacion'\)/);
  assert.match(frontend,/Al marcar la solicitud como Cotizada se inicia una vigencia predeterminada de 30 días/);
 });
 
