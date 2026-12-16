@@ -86,6 +86,7 @@ test('El tablero ofrece el filtro Vencidas y muestra alertas por tramos de días
 test('La cola prioriza urgentes y después vencidas, normales y flexibles',()=>{
  const rank=runInNewContext(extractFunction(frontend,'function requestQueueRank(req)')+';requestQueueRank');
  assert.equal(rank({estado:'nueva',prioridad:'urgente'}),0);
+ assert.equal(rank({estado:'cotizada',prioridad:'urgente'}),0);
  assert.equal(rank({estado:'vencida'}),1);
  assert.equal(rank({estado:'en_evaluacion',prioridad:'normal'}),2);
  assert.equal(rank({estado:'nueva',prioridad:'flexible'}),3);
