@@ -812,18 +812,37 @@
   event.preventDefault();
   if(!logged||staffRole!=='cliente'||demo||!sb||!clientRequestClaim)return;
   const code=$('client-request-code').value.trim();
-  if(!/^\d{6}$/.test(code)){$('client-request-link-feedback').textContent='El código debe tener seis dígitos.';return;}
+  if(!/^\\d{6}$/.test(code)){$('client-request-link-feedback').textContent='El código debe tener seis dígitos.';return;}
   const button=$('client-request-code-submit');button.disabled=true;
-  $('client-request-link-feedback').textContent='Verificando código…';
+  $('client-request-link-feedback').textContent='Verificando código y comparando los nombres…';
   try{
-   const {data,error}=await sb.functions.invoke('client-request-access',{body:{action:'confirm',challenge_id:clientRequestClaim.challengeId,code}});
+   const {data:check,error:checkError}=await sb.functions.invoke('client-request-access',{
+    body:{action:'check_name',challenge_id:clientRequestClaim.challengeId,code}
+   });
+   if(checkError)throw checkError;
+   if(!check?.ok)throw new Error('No pudimos comprobar los datos. Inténtalo nuevamente.');
+   if(check.name_mismatch){
+    const approved=await showSefelDialog({
+     title:'Los nombres no coinciden',
+     message:'El nombre guardado en la solicitud es distinto del nombre de tu cuenta de cliente. SEFEL conservará el nombre original de la solicitud como antecedente histórico. Si confirmas que ambos registros te pertenecen, puedes continuar con la vinculación.',
+     actionLabel:'Vincular igualmente',kind:'warning'
+    });
+    if(!approved){
+     $('client-request-link-feedback').textContent='No se realizó ningún cambio. Puedes revisar los datos y volver a intentarlo.';
+     return;
+    }
+   }
+   $('client-request-link-feedback').textContent='Código verificado. Vinculando solicitud…';
+   const {data,error}=await sb.functions.invoke('client-request-access',{
+    body:{action:'confirm',challenge_id:clientRequestClaim.challengeId,code}
+   });
    if(error)throw error;
    if(!data?.ok)throw new Error('No se pudo vincular la solicitud.');
    clientRequestClaim=null;
    $('client-request-code-panel').hidden=true;
    $('client-request-link-form').reset();$('client-request-code-form').reset();
    await refreshClientRequests();
-   $('client-request-link-feedback').textContent='Solicitud vinculada correctamente. Ya puedes consultar su estado y aceptar una cotización vigente.';
+   $('client-request-link-feedback').textContent='Solicitud vinculada correctamente. El nombre original de la solicitud se conserva como registro histórico.';
   }catch(error){
    $('client-request-link-feedback').textContent=formatError(error);
   }finally{button.disabled=false;}
