@@ -2,7 +2,7 @@ import {createClientRequestAccessHandler} from '../client-request-access/handler
 import {renderClientRequestAccessCode} from '../mail-worker/template.ts';
 
 function equal(a:unknown,b:unknown){if(JSON.stringify(a)!==JSON.stringify(b))throw Error('Resultado inesperado: '+JSON.stringify(a)+' != '+JSON.stringify(b));}
-function fixture(opts:{account?:boolean;confirmed?:boolean;request?:any;reserved?:string;linked?:boolean}={}){
+function fixture(opts:{account?:boolean;confirmed?:boolean;request?:any;reserved?:string;linked?:boolean;nameMismatch?:boolean}={}){
  const env:Record<string,string>={
   ENABLE_QUOTE_EMAIL_OTP:'true',
   ENABLE_QUOTE_RECEIPTS:'true',
