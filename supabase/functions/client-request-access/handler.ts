@@ -122,6 +122,22 @@ export function createClientRequestAccessHandler(deps:{
    }
   }
 
+  if(body.action==='check_name'){
+   if(!validChallengeId(body.challenge_id)||!validEmailCode(body.code))
+    return json({error:'Ingresa el código de seis dígitos recibido por correo.'},422,cors);
+   try{
+    const codeHash=await hashCode(secret,body.challenge_id,body.code);
+    const {data:mismatch,error}=await userClient.rpc('sefel_cliente_solicitud_nombre_difiere',{
+     p_challenge_id:body.challenge_id,p_code_hash:codeHash
+    });
+    if(error)throw error;
+    return json({ok:true,name_mismatch:mismatch===true},200,cors);
+   }catch(error){
+    console.error('client-request-access name check',error instanceof Error?error.name:'Error');
+    return json({error:'No pudimos comprobar los datos. Revisa el código e inténtalo nuevamente.'},400,cors);
+   }
+  }
+
   if(body.action==='confirm'){
    if(!validChallengeId(body.challenge_id)||!validEmailCode(body.code))
     return json({error:'Ingresa el código de seis dígitos recibido por correo.'},422,cors);
