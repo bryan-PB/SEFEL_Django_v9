@@ -812,7 +812,7 @@
   event.preventDefault();
   if(!logged||staffRole!=='cliente'||demo||!sb||!clientRequestClaim)return;
   const code=$('client-request-code').value.trim();
-  if(!/^\\d{6}$/.test(code)){$('client-request-link-feedback').textContent='El código debe tener seis dígitos.';return;}
+  if(!/^\d{6}$/.test(code)){$('client-request-link-feedback').textContent='El código debe tener seis dígitos.';return;}
   const button=$('client-request-code-submit');button.disabled=true;
   $('client-request-link-feedback').textContent='Verificando código y comparando los nombres…';
   try{
