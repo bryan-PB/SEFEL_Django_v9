@@ -36,6 +36,7 @@ function fixture(opts:{account?:boolean;confirmed?:boolean;request?:any;reserved
    return {select:()=>({eq:()=>({maybeSingle:async()=>({data:opts.account===false?null:{user_id:'22222222-2222-4222-8222-222222222222'},error:null})})})};
   },
   rpc:async(name:string,args:any)=>{
+   if(name==='sefel_cliente_solicitud_nombre_difiere')return {data:opts.nameMismatch===true,error:null};
    if(name!=='sefel_cliente_vincular_solicitud')throw Error('RPC usuario inesperada '+name);
    stats.confirm++;confirmation=args;return {data:opts.linked===false?false:true,error:null};
   }
@@ -94,6 +95,14 @@ Deno.test('Vinculación OTP: código erróneo o vencido no crea vínculo',async(
  const response=await x.handler(request({action:'confirm',challenge_id:'11111111-1111-4111-8111-111111111111',code:'123456'}));
  equal(response.status,400);equal(x.stats.confirm,1);
  equal(/^[a-f0-9]{64}$/.test(x.confirmation().p_code_hash),true);
+});
+
+
+Deno.test('Vinculación OTP: comprueba si el nombre de la solicitud difiere antes de vincular',async()=>{
+ const x=fixture({nameMismatch:true});
+ const response=await x.handler(request({action:'check_name',challenge_id:'11111111-1111-4111-8111-111111111111',code:'123456'}));
+ equal(response.status,200);equal((await response.json()).name_mismatch,true);
+ equal(x.stats.confirm,0);
 });
 
 Deno.test('Vinculación OTP: confirmación exitosa consume la RPC autenticada',async()=>{
